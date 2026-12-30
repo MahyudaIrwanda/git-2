@@ -78,7 +78,7 @@ export const shipAt = (id: number, t: number): ShipPose => {
     const u = pathU(t), [x, z] = bez(u), d = bezD(Math.max(0.001, u)), yaw = -Math.atan2(d[1], d[0]) * smooth(u / 0.18);
     const gust = Math.max(0, 1 - Math.abs(t - 47.3) / 1.2) + Math.max(0, 1 - Math.abs(t - 51.8) / 1.3);
     return { x, z, yaw, heel: t < 44 ? 0.006 * Math.sin(t * 0.9) : ease(VOY_HEEL, t), sink: sinkAt(t), ports: smooth((t - 43.9) / 0.6), guns: smooth((t - 44.1) / 0.6),
-      sails: t > 37.0 ? 1 : 0, billow: smooth((t - 37) / 2) * (0.55 + 0.45 * gust), t };
+      sails: smooth((t - 35.8) / 2.4), billow: smooth((t - 37) / 2) * (0.55 + 0.45 * gust), t }; // unfurl 35.8-38.2 s, set for the voyage
   }
   if (id === 20) {
     const p = sunkPose(t);
@@ -205,9 +205,9 @@ const CAMS: Record<number, Key[]> = {
   ],
   7: [
     { f: 627, s: (f) => dolly(H(-3.4, 8.6, 2.2), H(-8.6, 11.4, 0.6), pushK(f, 627, 0.0022), { fov: 34 }) },
-    { f: 725, cut: true, s: (f) => dolly(H(-10.5, 12.6, 4.4), H(5.5, 6.5, -2.4), pushK(f, 725, 0.0022), { fov: 42 }) }, // "Dalam sebuah pengujian"
+    { f: 725, cut: true, s: (f) => dolly(H(-9.0, 11.8, 3.6), H(3.0, 7.2, -1.6), pushK(f, 725, 0.0022), { fov: 40 }) }, // "Dalam sebuah pengujian" (revisi: lebih dekat)
   ],
-  8: [{ f: 795, s: (f) => dolly(H(-7.4, 10.3, 0.5), H(6, 7.3, 0), pushK(f, 795, 0.0015), { fov: 40 }) }],
+  8: [{ f: 795, s: (f) => dolly(H(-6.2, 9.8, 3.4), H(4, 7.3, -0.6), pushK(f, 795, 0.0015), { fov: 38 }) }],
   9: [{ f: 890, s: (f) => zoom(H(62, 7.5, 0.5), H(0, 15, 0), 34, pushK(f, 890, 0.002, 0.004, 30)) }], // "begitu hebat"
   10: [
     { f: 978, s: (f) => dolly(H(-3.6, 8.7, 2.4), H(-8.6, 11.5, 0.6), pushK(f, 978, 0.002), { fov: 34, roll: 0.04 }) },
@@ -215,22 +215,22 @@ const CAMS: Record<number, Key[]> = {
     { f: 1077, dur: 22, s: (f) => dolly(H(-5.6, 10.4, 2.4), H(-8.6, 11.6, 0.6), pushK(f, 1077, 0.002, 0.006, 24), { fov: 34, roll: -0.04 }) }, // "diperintahkan"
   ],
   11: [
-    { f: 1095, s: (f) => zoom([-34, 17, -62], [42, 3, 2], 38, pushK(f, 1095, 0.0018)) },
+    { f: 1095, s: (f) => zoom([-20, 13, -52], [30, 4, -2], 36, pushK(f, 1095, 0.0018)) },
     { f: 1204, cut: true, s: (f) => dolly([21, D0 + 1.4, -27.2], [21.5, D0 + 1.5, -36], pushK(f, 1204, 0.002), { fov: 36, roll: 0.03 }) }, // "ribuan orang"
     { f: 1258, cut: true, s: (f) => ({ pos: [12, 4.5, 6], look: shipMid(11, f, 11), fov: 40, roll: -0.02 }) }, // "meninggalkan pelabuhan"
   ],
   12: [{ f: 1325, s: (f) => { const s = shipC(12, f); return { pos: [s.x + 6, D0 + 2.0, -32.5], look: [s.x + 3, 6, s.z], fov: 38, roll: 0.02 }; } }],
-  13: [{ f: 1395, s: (f) => dolly([SINK.x + 40, 6, SINK.z + 34], [SINK.x - 12, 11, SINK.z - 9], pushK(f, 1395, 0.0015), { fov: 36 }) }],
+  13: [{ f: 1395, s: (f) => dolly([SINK.x + 30, 5, SINK.z + 25], [SINK.x - 8, 10, SINK.z - 6], pushK(f, 1395, 0.0015), { fov: 36 }) }],
   14: [
-    { f: 1465, s: (f) => dolly([SINK.x + 40, 6, SINK.z + 34], [SINK.x - 9, 11, SINK.z - 7], pushK(f, 1440, 0.0015), { fov: 36 }) },
+    { f: 1465, s: (f) => dolly([SINK.x + 30, 5, SINK.z + 25], [SINK.x - 7, 10, SINK.z - 5], pushK(f, 1440, 0.0015), { fov: 36 }) },
     { f: 1510, cut: true, s: (f) => dolly([21, D0 + 1.4, -27.2], [21.5, D0 + 1.5, -36], pushK(f, 1510, 0.002), { fov: 34 }) }, // relief on the quay
   ],
   15: [
-    { f: 1545, s: (f) => dolly([SINK.x + 38, 5, SINK.z + 32], [SINK.x - 5, 10, SINK.z - 4], pushK(f, 1545, 0.002), { fov: 36, roll: 0.03 }) },
+    { f: 1545, s: (f) => dolly([SINK.x + 29, 4.5, SINK.z + 24], [SINK.x - 4, 9.5, SINK.z - 3], pushK(f, 1545, 0.002), { fov: 36, roll: 0.03 }) },
     { f: 1598, cut: true, s: (f) => { const s = shipC(15, 1598), a = onShipLevel(s, [3.5, 0, -16]), b = onShipLevel(s, [1.5, 1.8, -5.6]); return dolly([a[0], 1.4, a[2]], b, pushK(f, 1598, 0.0025), { fov: 36, roll: -0.04 }); } }, // "lubang meriam"
   ],
   16: [
-    { f: 1650, s: (f) => dolly([SINK.x - 62, D0 + 2.6, -38], [SINK.x - 2, 9, SINK.z], pushK(f, 1650, 0.0018), { fov: 30 }) },
+    { f: 1650, s: (f) => dolly([SINK.x - 48, D0 + 2.6, -34], [SINK.x - 2, 8, SINK.z], pushK(f, 1650, 0.0018), { fov: 32 }) },
   ],
   17: [{ f: 1765, s: (f) => dolly([21, D0 + 1.5, -27.6], [21.5, D0 + 1.6, -36], pushK(f, 1765, 0.003, 0.006, 30), { fov: 32, roll: -0.04 }) }],
   18: [
@@ -244,11 +244,11 @@ const CAMS: Record<number, Key[]> = {
     { f: 2218, cut: true, s: (f) => dolly([COURT[0] + 0.5, D0 + 2.2, COURT[2] + 9.5], [COURT[0] + 0.5, D0 + 1.2, COURT[2] + 0.5], pushK(f, 2218, 0.0022), { fov: 38 }) }, // "dan orang yang menyetujui"
     { f: 2276, cut: true, s: (f) => dolly(add(COURT_KING, [0.3, 1.75, 2.6]), add(COURT_KING, [0, 1.72, 0]), pushK(f, 2276, 0.002, 0.007, 30), { fov: 30, roll: -0.045 }) }, // "sang Raja"
   ],
-  20: [{ f: 2314, s: (f) => dolly([SINK.x - 44, 4.5, SINK.z - 30], [SINK.x, 3.5, SINK.z], pushK(f, 2314, 0.002), { fov: 36 }) }],
+  20: [{ f: 2314, s: (f) => dolly([SINK.x - 36, 4.5, SINK.z - 24], [SINK.x, 3.5, SINK.z], pushK(f, 2314, 0.002), { fov: 36 }) }],
   21: [
     { f: 2434, s: (f) => dolly([MUSEUM.x + 13, D0 + 1.3, MUSEUM.z + 34], [MUSEUM.x + 7.5, D0 + 3.4, MUSEUM.z + 24], pushK(f, 2434, 0.002), { fov: 38 }) },
-    { f: 2548, cut: true, s: (f) => dolly([MUSEUM.x - 21, D0 + 3.2, MUSEUM.z + 34], [MUSEUM.x - 1, D0 + 9, MUSEUM.z], pushK(f, 2548, 0.0015), { fov: 40 }) }, // "Kapal perang yang gagal berlayar"
-    { f: 2600, dur: 100, s: () => ({ pos: [MUSEUM.x + 46, 30, MUSEUM.z + 58], look: [MUSEUM.x - 2, 12, MUSEUM.z], fov: 38, roll: 0 }) }, // crane out
+    { f: 2548, cut: true, s: (f) => dolly([MUSEUM.x - 17, D0 + 3.0, MUSEUM.z + 28], [MUSEUM.x - 1, D0 + 8, MUSEUM.z], pushK(f, 2548, 0.0015), { fov: 40 }) }, // "Kapal perang yang gagal berlayar" (revisi: lebih dekat)
+    { f: 2600, dur: 100, s: () => ({ pos: [MUSEUM.x + 40, 26, MUSEUM.z + 50], look: [MUSEUM.x - 2, 12, MUSEUM.z], fov: 38, roll: 0 }) }, // crane out
   ],
 };
 

@@ -25,6 +25,14 @@ if (!Number.isInteger(end) || end < start) throw new Error(`FRAME_END tidak vali
 if (!(scale > 0)) throw new Error(`SCALE tidak valid: ${process.env.SCALE}`);
 if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error(`CONCURRENCY tidak valid: ${process.env.CONCURRENCY}`);
 
+// audio musik+SFX disimpan sebagai base64 teks di repo (push connector hanya UTF-8); decode sebelum bundle
+const mixMp3 = path.resolve("public/mix.mp3"), mixB64 = path.resolve("public/mix.mp3.b64");
+if (!fs.existsSync(mixMp3) && fs.existsSync(mixB64)) {
+  fs.mkdirSync(path.dirname(mixMp3), { recursive: true });
+  fs.writeFileSync(mixMp3, Buffer.from(fs.readFileSync(mixB64, "utf8").replace(/\s/g, ""), "base64"));
+  console.log("mix.mp3 di-decode dari mix.mp3.b64");
+}
+
 fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
 
 const serveUrl = await bundle({ entryPoint: path.resolve("src/index.ts"), publicDir: path.resolve("public") });
@@ -43,7 +51,7 @@ await renderMedia({
   scale,
   frameRange: [start, last],
   outputLocation: out,
-  muted: true,
+  muted: false, // chunk membawa segmen audio mix.mp3 (musik+SFX) sesuai rentang frame
   concurrency,
   chromiumOptions: { gl },
   timeoutInMilliseconds: 240000,

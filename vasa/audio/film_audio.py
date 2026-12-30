@@ -363,7 +363,8 @@ def ndimax(p, w):
     from scipy.ndimage import maximum_filter1d
     return maximum_filter1d(p, size=2 * w + 1, mode="nearest")
 
-words = json.load(open(os.path.join(ROOT, "voice", "words.json"), encoding="utf-8"))
+HAS_VOICE = os.path.exists(os.path.join(ROOT, "voice", "voice.wav")) and os.path.exists(os.path.join(ROOT, "voice", "words.json"))
+words = json.load(open(os.path.join(ROOT, "voice", "words.json"), encoding="utf-8")) if HAS_VOICE else []
 def duck_curve(depth=-3.0, pre=0.08, post=0.15):
     g = np.zeros(N)
     for w in words:
@@ -373,14 +374,15 @@ def duck_curve(depth=-3.0, pre=0.08, post=0.15):
     g = np.convolve(g, np.ones(k) / k, mode="same")
     return dbg(depth * g)
 
-voice = load_voice()
-Lv = integrated(voice)
+voice = load_voice() if HAS_VOICE else np.zeros((2, N))
+Lv = integrated(voice) if HAS_VOICE else -8.8  # tanpa VO: musik ~-16.8 LUFS, SFX ~-22.8, mix target ~-16
 hall = make_ir(1.4, 5, pre=0.016, hf=1.4)
 music = sum(B.tr.values())
 music = music + 0.22 * convolve_st(music.mean(0), hall)[:, :N]
 music = hp(music, 35, 2)
 music *= dbg((Lv - 8.0) - integrated(music))
-music *= duck_curve(-3.0)[None, :]
+if HAS_VOICE:
+    music *= duck_curve(-3.0)[None, :]
 # silence the music across the deadpan beat after the sinking crash tail and before the kid
 gate = np.ones(N); a, b = ns(59.3), ns(60.6); gate[a:b] = 0; gate[ns(59.0):a] = np.linspace(1, 0, a - ns(59.0))
 music *= gate[None, :]

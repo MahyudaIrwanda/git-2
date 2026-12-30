@@ -163,6 +163,7 @@ export class World {
       wNearC: { value: new THREE.Color() }, wMidC: { value: new THREE.Color() }, wFarC: { value: new THREE.Color() },
       wCrest: { value: new THREE.Color() }, wTrough: { value: new THREE.Color() }, wGlint: { value: new THREE.Color() },
       wShade: { value: new THREE.Vector3(0.5, 0.56, 0.72) }, wNearTex: { value: wNear }, wFarTex: { value: wFar }, wTime: { value: 0 },
+      wShip: { value: new THREE.Vector4(0, -23, 0, 0) }, // x, z, yaw, foam strength (revisi air)
     };
     const waterM = new THREE.MeshLambertMaterial({ color: 0xffffff });
     waterM.onBeforeCompile = (sh) => {
@@ -176,7 +177,7 @@ export class World {
         .replace("#include <lights_fragment_begin>", "float sunVis = 1.0;\n" + LFB)
         .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n  reflectedLight.directDiffuse = diffuseColor.rgb * mix(wShade, vec3(1.0), sunVis);\n  reflectedLight.indirectDiffuse = vec3(0.0);");
     };
-    waterM.customProgramCacheKey = () => "harbour1";
+    waterM.customProgramCacheKey = () => "harbour2";
     const wm = new THREE.Mesh(quadUp(-900, 900, -30, 200, 1, 1, -D0), waterM);
     wm.receiveShadow = true;
     R.add(wm);
@@ -273,6 +274,7 @@ export class World {
     untone(wc.near, W.wNearC.value); untone(wc.mid, W.wMidC.value); untone(wc.far, W.wFarC.value);
     untone(wc.crest, W.wCrest.value); untone(wc.trough, W.wTrough.value); untone(wc.glint, W.wGlint.value);
     W.wShade.value.set(...wc.shade); W.wTime.value = t;
+    { const sp0 = shipAt(id, t); W.wShip.value.set(sp0.x, sp0.z, sp0.yaw, sp0.hidden || sp0.sink > 20 ? 0 : id >= 11 && id <= 17 ? 1 : 0.45); }
     // ---- the ship ----
     const sp = shipAt(id, t);
     this.ship.group.visible = !sp.hidden;
@@ -347,7 +349,8 @@ const WATER_DECL = `#include <common>
 varying vec3 vWP;
 uniform vec3 wNearC, wMidC, wFarC, wCrest, wTrough, wGlint, wShade;
 uniform sampler2D wNearTex, wFarTex;
-uniform float wTime;`;
+uniform float wTime;
+uniform vec4 wShip;`;
 const WATER_COL = `
   vec3 wV = vWP - cameraPosition;
   float wd = length(wV);
@@ -355,10 +358,22 @@ const WATER_COL = `
   float wf = 1.0 - smoothstep(0.0, 0.42, wDep);
   vec3 wc = mix(mix(wNearC, wMidC, smoothstep(0.0, 0.55, wf)), wFarC, smoothstep(0.55, 1.0, wf));
   vec2 wp = vWP.xz + vec2(0.12 * wTime, 0.05 * wTime);
-  vec4 mk = mix(texture2D(wNearTex, wp / 8.0), texture2D(wFarTex, wp / 40.0 + 0.37), smoothstep(25.0, 90.0, wd));
-  wc = mix(wc, wTrough, mk.g * 0.6);
-  wc = mix(wc, wCrest, mk.r * 0.7);
-  wc = mix(wc, wGlint, mk.b * (0.3 + 0.5 * wf));
+  // revisi air: gradasi flat + pita gelombang lembut, riak halus, foam di lambung (bukan coretan)
+  float band = 0.5 + 0.5 * sin(wp.x * 0.10 + wp.y * 0.16 + 1.7 * sin(wp.x * 0.03 - wTime * 0.12));
+  float band2 = 0.5 + 0.5 * sin(wp.y * 0.34 - wp.x * 0.07 + wTime * 0.10);
+  wc = mix(wc, wCrest, band * 0.10 + band2 * 0.06);
+  wc = mix(wc, wTrough, (1.0 - band) * 0.08);
+  vec4 mk = mix(texture2D(wNearTex, wp / 10.0), texture2D(wFarTex, wp / 46.0 + 0.37), smoothstep(25.0, 90.0, wd));
+  wc = mix(wc, wTrough, mk.g * 0.35);
+  wc = mix(wc, wCrest, mk.r * 0.55);
+  wc = mix(wc, wGlint, mk.b * (0.18 + 0.3 * wf));
+  vec2 sd = vWP.xz - wShip.xy;
+  float cy = cos(wShip.z), sy = sin(wShip.z);
+  vec2 sl = vec2(cy * sd.x - sy * sd.y, sy * sd.x + cy * sd.y); // ship-local: x bow, y starboard
+  float ell = length(vec2(sl.x / 30.0, sl.y / 8.0));
+  float foam = smoothstep(0.14, 0.02, abs(ell - 1.0)) * (0.30 + 0.70 * mk.r);
+  float wake = smoothstep(0.0, -55.0, sl.x) * smoothstep(14.0, 2.0, abs(sl.y) + max(0.0, -sl.x - 30.0) * 0.22) * (0.3 + 0.7 * mk.r);
+  wc = mix(wc, vec3(0.96, 0.99, 1.0), clamp((foam * 0.45 + wake * 0.22) * wShip.w, 0.0, 0.55));
   diffuseColor.rgb = wc;`;
 
 /** horizontal quad facing up at height D0 + dy covering x0..x1, z0..z1 (z0 < z1) */

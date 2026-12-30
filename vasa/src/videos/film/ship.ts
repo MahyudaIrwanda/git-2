@@ -251,9 +251,10 @@ export const MASTS: MastDef[] = [
   { x: 0.5, base: MAIN_DECK, top1: 25.5, top2: 39.5, r: 0.56, yards: [{ y: 21, len: 23 }, { y: 35.5, len: 15 }] },
   { x: -14.5, base: QUARTER_DECK, top1: 21.5, top2: 28, r: 0.4, yards: [{ y: 19.5, len: 11 }] },
 ];
-/** set sails: [mast, yard] of the 4 sails Vasa carried when she sank */
-const SET: [number, number][] = [[0, 0], [0, 1], [1, 1], [2, 0]];
-type Sail = { mesh: THREE.Mesh; base: Float32Array; w: number; h: number };
+/** set sails: [mast, yard] — all five yards carry a sail (revisi 2026-12-31: main course
+ *  [1,0] dulu tidak terpasang, jadi kapal tidak pernah terlihat terkembang penuh) */
+const SET: [number, number][] = [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0]];
+type Sail = { mesh: THREE.Mesh; base: Float32Array; w: number; h: number; top: number };
 
 export type ShipState = {
   x: number; z: number; yaw: number; heel: number; pitch?: number; sink: number;
@@ -372,7 +373,7 @@ export class Ship {
       const geo = new THREE.PlaneGeometry(w, h, 14, 10).rotateY(Math.PI / 2).translate(M.x + 0.9, Y.y - h / 2, 0);
       const mesh = new THREE.Mesh(geo, sailM); mesh.castShadow = true; mesh.receiveShadow = true;
       (yi === 0 ? G : this.topGroup).add(mesh);
-      this.sails.push({ mesh, base: Float32Array.from(geo.attributes.position.array as Float32Array), w, h });
+      this.sails.push({ mesh, base: Float32Array.from(geo.attributes.position.array as Float32Array), w, h, top: Y.y });
     }
     // ensign on the stern staff + pennants on the mast heads
     const flagM = lam("vasaFlagM", () => ({ map: swedenFlagTex(), side: THREE.DoubleSide }));
@@ -418,18 +419,22 @@ export class Ship {
       n++;
     }
     this.lids.instanceMatrix.needsUpdate = true; this.guns.instanceMatrix.needsUpdate = true;
-    // sails: billow forward (+x), deepest low and in the middle; hidden while furled
-    const set = s.sails > 0.5;
-    for (const f of this.furls) f.visible = !set;
+    // sails: s.sails 0..1 = unfurl progress. The canvas drops from its yard (height and width
+    // grow with k) and billows forward (+x), deepest low and in the middle; furled rolls stay
+    // visible until the canvas is nearly down, then vanish.
+    const k = Math.min(1, Math.max(0, s.sails)), ke = k * k * (3 - 2 * k);
+    for (const f of this.furls) f.visible = k < 0.85;
     for (const sl of this.sails) {
-      sl.mesh.visible = set;
-      if (!set) continue;
+      sl.mesh.visible = k > 0.02;
+      if (k <= 0.02) continue;
       const p = sl.mesh.geometry.attributes.position as THREE.BufferAttribute, a = p.array as Float32Array;
       for (let i = 0; i < p.count; i++) {
         const z = sl.base[i * 3 + 2], y = sl.base[i * 3 + 1];
         const u = z / sl.w + 0.5, v = 1 - ((y - (sl.base[1] - sl.h)) / sl.h); // v: 0 top .. 1 bottom (first vertex is a top corner)
-        const depth = s.billow * sl.h * 0.16 * Math.sin(Math.PI * u) * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, v * 0.9 + 0.1)));
-        a[i * 3] = sl.base[i * 3] + depth + 0.04 * Math.sin(s.t * 3 + u * 5 + v * 3);
+        const depth = ke * s.billow * sl.h * 0.16 * Math.sin(Math.PI * u) * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, v * 0.9 + 0.1)));
+        a[i * 3] = sl.base[i * 3] + depth + 0.04 * ke * Math.sin(s.t * 3 + u * 5 + v * 3);
+        a[i * 3 + 1] = sl.top - (sl.top - y) * ke;
+        a[i * 3 + 2] = z * (0.55 + 0.45 * ke);
       }
       p.needsUpdate = true; sl.mesh.geometry.computeVertexNormals();
     }
