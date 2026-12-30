@@ -1,0 +1,79 @@
+name: Render Balapan 3D
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scene.js'
+      - 'index.html'
+      - 'render.mjs'
+      - 'audio.py'
+      - '.github/workflows/render.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Catat waktu mulai
+        run: echo "START_TS=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Ambil three.js r160 (versi sama dengan kit)
+        run: |
+          mkdir -p vendor
+          curl -fsSL -o vendor/three.module.js https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js
+          ls -lh vendor/
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Install Playwright + Chromium
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Render 600 frame (three.js headless)
+        run: node render.mjs
+
+      - name: Buat SFX mesin sintetis
+        run: python3 audio.py
+
+      - name: Encode MP4 1280x720 30fps
+        run: |
+          mkdir -p out
+          ffmpeg -y -framerate 30 -i frames/f%04d.jpg -i engine.wav \
+            -c:v libx264 -pix_fmt yuv420p -crf 18 -preset medium \
+            -c:a aac -b:a 160k -shortest -movflags +faststart \
+            out/balapan-2-mobil-20s.mp4
+          ffprobe -v error -show_entries format=duration,size -show_entries stream=codec_name,width,height,r_frame_rate -of default=noprint_wrappers=1 out/balapan-2-mobil-20s.mp4
+          ls -lh out/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: balapan-2-mobil-20s
+          path: out/balapan-2-mobil-20s.mp4
+
+      - name: Commit hasil MP4 ke repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f out/balapan-2-mobil-20s.mp4
+          git commit -m "Render balapan 2 mobil 20s [skip ci]" || echo "tidak ada perubahan"
+          git push
+
+      - name: Ringkasan waktu
+        run: |
+          END_TS=$(date +%s)
+          echo "### Render selesai" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Total waktu job (termasuk install): $((END_TS - START_TS)) detik" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Video: out/balapan-2-mobil-20s.mp4 (1280x720, 30fps, 20 detik)" >> "$GITHUB_STEP_SUMMARY"
