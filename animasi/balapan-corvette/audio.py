@@ -122,14 +122,15 @@ def rpm_load(t):
     if t < 3.60:   # flare turun ke idle dalam lopey
         k = (t - 3.00) / 0.60
         return 920 + 1900 * math.exp(-k * 4.0), 0.50 - 0.32 * k
-    if t < OPEN:   # idle + warm-up revs makin agresif + final rev
-        rpm = 920 + 75 * math.sin(t * 19.5) + 40 * math.sin(t * 7.3)
-        load = 0.18
-        for c, amp, w in [(3.9, 2600, 0.16), (4.5, 3800, 0.18),
-                          (5.1, 4800, 0.20), (6.1, 5600, 0.42)]:
+    if t < OPEN:   # idle + warm-up revs BERKELANJUTAN seperti referensi:
+        # rev ditahan penuh, tidak turun dalam di antara blip
+        rpm = 1500 + 90 * math.sin(t * 19.5) + 50 * math.sin(t * 7.3)
+        load = 0.42
+        for c, amp, w in [(4.05, 2400, 0.34), (4.75, 3400, 0.38),
+                          (5.45, 4400, 0.42), (6.25, 5200, 0.50)]:
             b = math.exp(-((t - c) / w) ** 2)
             rpm += amp * b
-            load += 0.80 * b
+            load += 0.58 * b
         if t > 6.55:  # final rev ditahan menuju launch
             k = smooth(6.55, OPEN, t)
             rpm = rpm * (1 - k) + 6200 * k
@@ -227,19 +228,23 @@ for n in range(N):
     eng = [0.0, 0.0]
     for car in range(2):
         r = rpm * (1.0 if car == 0 else 0.962) * dop
-        f = r / 60.0 * 4                  # frekuensi tembak V8
+        # Frekuensi tembak dikompresi ke pita dada referensi (puncak
+        # ~234 Hz): idle ~85 Hz, rev/race ~190-250 Hz. Fundamental
+        # dominan 120-250, harmonik 2-3 ditekan (250-500), harmonik
+        # 5-9 dijaga untuk gigitan exhaust 1-2 kHz.
+        f = 58.0 + r * 0.028
         phase[car] += 2 * math.pi * f / SR
         p = phase[car]
         frac = (p / (2 * math.pi)) % 1.0
         pulse = math.exp(-4.2 * frac) - 0.24          # pulsa firing
         bright = 0.45 + 0.85 * load
-        tone = (0.60 * math.sin(p) + 0.34 * math.sin(2 * p + 0.4)
-                + 0.30 * bright * math.sin(3 * p)
-                + 0.17 * bright * math.sin(5 * p + 1.1)
-                + 0.10 * bright * math.sin(7 * p)
-                + 0.055 * bright * math.sin(9 * p + 0.7)
-                + 0.030 * bright * math.sin(13 * p))
-        sub = 0.58 * math.sin(p / 2)                  # bass dalam
+        tone = (0.82 * math.sin(p) + 0.42 * math.sin(2 * p + 0.4)
+                + 0.36 * bright * math.sin(3 * p)
+                + 0.24 * bright * math.sin(5 * p + 1.1)
+                + 0.19 * bright * math.sin(7 * p)
+                + 0.11 * bright * math.sin(9 * p + 0.7)
+                + 0.045 * bright * math.sin(13 * p))
+        sub = 0.12 * math.sin(p / 2)                  # sub ditekan drastis
         growl = 0.20 * math.sin(p * 0.5 + 2.3 * math.sin(p))
         # noise exhaust termodulasi pulsa + intake hiss saat throttle
         nz = random.uniform(-1, 1)
@@ -285,16 +290,18 @@ for n in range(N):
 stem, sample = load_sample()
 if sample:
     print(f'tekstur granular dari sampel lokal: {stem}')
-    grain = int(0.18 * SR)
-    hop = int(0.09 * SR)
-    lo, hi = int(len(sample) * 0.08), int(len(sample) * 0.92) - grain
+    grain = int(0.35 * SR)
+    hop = int(0.12 * SR)
+    # grain diambil dari bagian rev penuh referensi (bukan ekor idle),
+    # karena di situlah karakter dada 120-250 Hz + gigitan 1-2 kHz-nya
+    lo, hi = int(len(sample) * 0.02), int(len(sample) * 0.52) - grain
     for start in range(int(2.6 * SR), N - grain, hop):
         t = start / SR
         rpm, load = rpm_load(t)
-        rate = 0.62 + (rpm / 6800) * 0.95      # varispeed mengikuti RPM
+        rate = 0.48 + (rpm / 6800) * 0.55      # varispeed diturunkan, centroid turun
         pos = random.randint(lo, max(hi, lo + 1))  # grain acak, anti-loop
         pan = random.uniform(0.35, 0.65)
-        gain = 1.05 * (0.45 + 0.55 * load)  # tekstur utama, bukan tempelan tipis
+        gain = 1.70 * (0.45 + 0.55 * load)  # porsi sample asli dominan vs sintetis
         for i in range(grain):
             w = math.sin(math.pi * i / grain) ** 2
             idx = int(pos + i * rate)
@@ -308,6 +315,36 @@ else:
     print('Salin file unggahanmu ke D:\\ANIMASI\\animasi\\aset\\audio\\'
           'chrysalyn-aggressive-supercar-engine-throttle-revs-537640.mp3')
 
+# --- EQ pembentuk spektrum ke referensi (biquad RBJ, stdlib saja) ---
+# Target terukur referensi: 120-250 Hz ~55%, 250-500 ~14%, 1-2 kHz
+# ~15%, sub 60-120 ~4%. Boost dada, potong mid-growl, angkat gigitan,
+# highpass membuang sub berlebih terutama di opening.
+def biquad(sig, kind, freq, q, gain_db):
+    a_ = 10 ** (gain_db / 40)
+    w = 2 * math.pi * freq / SR
+    alpha = math.sin(w) / (2 * q)
+    cw = math.cos(w)
+    if kind == 'peak':
+        b0, b1, b2 = 1 + alpha * a_, -2 * cw, 1 - alpha * a_
+        a0, a1, a2 = 1 + alpha / a_, -2 * cw, 1 - alpha / a_
+    else:  # highpass
+        b0, b1, b2 = (1 + cw) / 2, -(1 + cw), (1 + cw) / 2
+        a0, a1, a2 = 1 + alpha, -2 * cw, 1 - alpha
+    b0, b1, b2, a1, a2 = b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0
+    out = [0.0] * len(sig)
+    x1 = x2 = y1 = y2 = 0.0
+    for i, x in enumerate(sig):
+        y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+        out[i] = y
+        x2, x1, y2, y1 = x1, x, y1, y
+    return out
+
+for kind, freq, q, gdb in [('hp', 62, 0.707, 0), ('peak', 185, 0.9, 2.0),
+                           ('peak', 360, 0.9, -1.0), ('peak', 750, 0.9, -2.0),
+                           ('peak', 1500, 0.8, 4.0)]:
+    left = biquad(left, kind, freq, q, gdb)
+    right = biquad(right, kind, freq, q, gdb)
+
 # Loudness staging: normalisasi puncak saja membuat opening pelan karena
 # puncak global ada di roar balapan. Naikkan intro/ignition/rev secara
 # halus, kompres lebih kuat, baru normalisasi puncak -1 dBFS.
@@ -319,8 +356,8 @@ def stage_gain(t):
         if t <= t1:
             return g0 + (g1 - g0) * smooth(t0, t1, t)
     return pts[-1][1]
-left = [math.tanh(x * stage_gain(i / SR) * 0.62) for i, x in enumerate(left)]
-right = [math.tanh(x * stage_gain(i / SR) * 0.62) for i, x in enumerate(right)]
+left = [math.tanh(x * stage_gain(i / SR) * 0.45) for i, x in enumerate(left)]
+right = [math.tanh(x * stage_gain(i / SR) * 0.45) for i, x in enumerate(right)]
 peak = max(max(abs(x) for x in left), max(abs(x) for x in right), 1e-6)
 scale = 0.891 / peak
 rms = math.sqrt(sum(x * x for x in left + right) / (2 * N)) * scale
@@ -333,7 +370,7 @@ frames = [struct.pack('<hh', int(l * scale * 32767), int(r * scale * 32767))
 with wave.open('engine.wav', 'wb') as w:
     w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR)
     w.writeframes(b''.join(frames))
-print('AUDIO_VERSION v5-loudness-keras-2026-12-31')
+print('AUDIO_VERSION v6-persis-referensi-2026-12-31')
 print(f'engine.wav {DUR:.3f}s peak {20 * math.log10(0.891):.1f} dBFS '
       f'RMS {20 * math.log10(rms):.1f} dBFS, shift '
       f'{[round(s, 2) for s in SHIFT_TIMES]} dtk')
