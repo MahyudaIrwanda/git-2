@@ -179,9 +179,45 @@ try {
   failed = e.message;
 }
 ws.close();
-chrome.kill();
 server.close();
-rmSync(userDataDir, { recursive: true, force: true });
+// Matikan Chrome dan TUNGGU prosesnya benar-benar keluar sebelum hapus
+// folder temp-nya. Di Windows, Chrome yang masih jalan mengunci file di
+// user-data-dir sehingga rmSync melempar EPERM. Cleanup temp TIDAK BOLEH
+// menggagalkan render/encode: semua dibungkus try/catch + retry berjeda,
+// dan kegagalan cleanup hanya jadi peringatan.
+async function stopChrome() {
+  if (chrome.exitCode !== null || chrome.signalCode) return;
+  const exited = new Promise(r => chrome.once('exit', r));
+  try { chrome.kill(); } catch { /* sudah mati */ }
+  const graceful = await Promise.race([exited.then(() => true), sleep(5000).then(() => false)]);
+  if (!graceful) {
+    // Paksa matikan seluruh pohon proses Chrome (Windows: taskkill /T /F).
+    try {
+      if (process.platform === 'win32') {
+        spawnSync('taskkill', ['/PID', String(chrome.pid), '/T', '/F'], { stdio: 'ignore' });
+      } else {
+        chrome.kill('SIGKILL');
+      }
+    } catch { /* abaikan */ }
+    await Promise.race([exited, sleep(5000)]);
+  }
+}
+async function cleanupTemp() {
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    try {
+      rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      return;
+    } catch (e) {
+      if (attempt === 10) {
+        console.warn(`peringatan: folder temp Chrome tidak terhapus (${e.code || e.message}): ${userDataDir} — aman diabaikan, render tetap lanjut.`);
+        return;
+      }
+      await sleep(500 * attempt);
+    }
+  }
+}
+await stopChrome();
+await cleanupTemp();
 if (failed) { console.error('RENDER GAGAL:', failed); process.exit(1); }
 console.log(`RENDER_DONE frames=${END - START + 1} seconds=${((Date.now() - t0) / 1000).toFixed(1)}`);
 
