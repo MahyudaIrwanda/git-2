@@ -33,6 +33,33 @@ SAMPLE_STEMS = [
 AUDIO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                          '..', 'aset', 'audio')
 
+# --- v8 SOLUSI MAHYUDA (AI lain): soundtrack jadi mobil_27s ---
+# Resintesis sinkron-fase (PSOLA siklus pembakaran V8) dari referensi
+# chrysalyn: f0 pembakaran dilacak, grain siklus asli disusun mengikuti
+# kurva RPM 27 detik, EQ LTAS dicocokkan ke referensi. File audionya
+# hidup lokal di animasi/aset/audio/ (tidak di-commit ke repo publik).
+# Bila ada, file ini soundtrack utama; bila tidak, fallback v7 di bawah.
+SOLUTION_FILES = ['mobil_27s.wav', 'mobil_27s.mp3']
+for _name in SOLUTION_FILES:
+    _path = os.path.join(AUDIO_DIR, _name)
+    if not os.path.isfile(_path):
+        continue
+    try:
+        subprocess.run(
+            ['ffmpeg', '-v', 'error', '-y', '-i', _path,
+             '-t', str(DUR), '-ac', '2', '-ar', str(SR),
+             '-af', 'apad=whole_dur=%s' % DUR, 'engine.wav'],
+            check=True, timeout=120)
+    except Exception as e:
+        print(f'solusi {_name} gagal dipakai ({e}), fallback v7.')
+        break
+    print(f'soundtrack utama dari file lokal: {_name}')
+    print('AUDIO_VERSION v8-solusi-mahyuda')
+    print(f'engine.wav {DUR:.3f}s dari {_name}')
+    raise SystemExit(0)
+print('mobil_27s tidak ada di animasi/aset/audio/, fallback v7.')
+print('Salin mobil_27s.wav ke D:\\ANIMASI\\animasi\\aset\\audio\\')
+
 def load_sample():
     for stem in SAMPLE_STEMS:
         hits = [h for h in sorted(glob.glob(os.path.join(AUDIO_DIR, stem + '.*')))

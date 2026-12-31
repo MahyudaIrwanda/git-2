@@ -935,6 +935,15 @@ function distance(t) {
   return 46 * 3.5 * 0.5 + 46 * (t - 3.5) + 10 * Math.pow(seg(t, 16.5, 19.5), 2) * 3;
 }
 function speedAt(t) { const e = 0.01; return (distance(t + e) - distance(t - e)) / (2 * e); }
+// Slow-motion selektif sangat halus pada surge akhir (t abs 22,8-25,4):
+// dunia tertahan maks ~2,2 m lalu mengejar lagi; durasi total tetap 27 dtk
+// dan sinkron gear shift 13,7/16,3 tidak tersentuh. Rev opening diberi
+// slow-mo lewat push-in kamera yang melambat (spline), bukan time-warp.
+function distAt(rt, tAbs) {
+  const u = clamp((tAbs - 22.8) / 2.6, 0, 1);
+  const bump = Math.sin(u * Math.PI) ** 2;
+  return distance(rt) - 2.2 * bump;
+}
 
 // posisi relatif tiap mobil: z negatif = di depan
 function carState(t) {
@@ -949,73 +958,77 @@ function carState(t) {
   return { red, blue };
 }
 
-// ---------- kamera sinematik ----------
-const camShots = [
-  // Koreografi sinematik Hollywood. Mobil tetap jalan LURUS sejajar terpisah
-  // (carState tidak diubah); "overtaking" diterjemahkan jadi tracking dinamis
-  // menyamping, bukan gerakan mobil. Kamera selalu di dalam gang (|x|<=3.9),
-  // offset diagonal agar siluet dua mobil tidak pernah menyatu.
-  // [t0, t1, pos, look, fov, dolly] dolly: + push-in, - pull-back (mundur)
-  [0.0, 2.8, [-1.0, 1.05, 8.4], [0.15, 0.65, -7], 60, 0.16],   // rear chase rendah
-  [2.8, 5.4, [-3.85, 0.6, 5.6], [0.2, 0.55, -2.2], 62, 0.05],  // low-angle side tracking, roda+aspal
-  [5.4, 8.0, [-1.6, 1.0, -9.2], [0.25, 0.72, 3], 58, -0.10],  // front tracking mundur, headlight
-  [8.0, 10.2, [3.85, 1.7, 5.2], [-0.35, 0.7, -2.4], 60, 0.12],  // dynamic side tracking (pengganti overtake)
-  [10.2, 12.2, [0, 9.6, 7.6], [0, 0, -4.2], 55, 0.06],          // aerial overhead gang
-  [12.2, 14.6, [-3.65, 0.72, -3.4], [-1.95, 0.5, -1.7], 50, 0.10], // close-up roda depan + headlight merah
-  [14.6, 17.2, [1.9, 1.45, 10.2], [-0.25, 0.7, -6], 66, 0.18],  // rear chase sprint, FOV lebar
-  [17.2, 20.0, [2.4, 2.3, -12.8], [-0.1, 0.85, 4], 58, -0.06],  // finish front 3/4
+// ---------- kamera sinematik: SATU spline kontinu 0-27 dtk ----------
+// Permintaan Mahyuda: transisi jangan abrupt. Tidak ada cut sama sekali:
+// posisi + look diinterpolasi Catmull-Rom non-uniform (Barry-Goldman)
+// melewati semua keyframe, jadi kecepatan & arah kamera kontinu di tiap
+// key (akselerasi natural, tanpa lompatan/zoom acak). Tiap "shot" adalah
+// segmen 3-5 dtk dari spline yang sama:
+//   0.0- 5.7 opening orbit -> A front windshield approach (driver+setir)
+//   5.7-10.1 pull-out ke samping -> E acceleration reaction saat launch
+//  10.1-12.9 B driver close-up jendela samping (ekspresi fokus)
+//  12.9-16.9 C cockpit interior + F gear shift 13,7 & 16,3 (tangan kanan)
+//  16.9-23.1 keluar lewat windshield -> D side window tracking mobil biru
+//  23.1-27.0 rear chase naik -> aerial finish
+// Kamera di dalam gang (|x|<=3,9) kecuali interior di dalam mobil merah;
+// jalur masuk interior lewat jendela samping belakang (di belakang kepala
+// driver) dan keluar lewat tengah windshield, tanpa clipping pilar/dinding.
+// [t, pos, look, fov]  (koordinat dunia; mobil merah x=-2,15 z=-0,55,
+// biru x=+2,15 z=+0,55; kepala driver merah ~(-2,53,1,02,-0,21),
+// biru ~(1,77,1,02,0,89))
+const camKeys = [
+  [0.0,  [-0.70, 0.55, -8.80], [0.00, 0.68, -0.30], 56],  // opening low front, dua mobil
+  [1.5,  [-3.45, 0.72, -5.70], [-2.10, 0.72, -0.90], 54],  // orbit ke depan-samping merah
+  [2.9,  [-3.20, 1.15, -3.60], [-2.53, 0.98, -0.25], 50],  // A: approach windshield
+  [4.3,  [-2.70, 1.26, -2.95], [-2.53, 0.99, -0.22], 47],  // A: push-in driver di balik setir
+  [5.7,  [-2.62, 1.22, -2.55], [-2.53, 0.99, -0.20], 46],  // A: terdekat, rev puncak
+  [6.9,  [-3.82, 1.35, -1.90], [-2.20, 0.85, -0.50], 52],  // pull-out ke koridor kiri, siap launch
+  [8.5,  [-3.86, 1.42,  0.90], [-0.85, 0.80,  0.00], 55],  // E: side tracking reaksi akselerasi
+  [10.1, [-3.82, 1.12, -0.55], [-2.53, 1.00, -0.20], 40],  // B: push ke jendela samping merah
+  [11.7, [-3.80, 1.08, -0.05], [-2.53, 0.99, -0.18], 39],  // B: tracking pelan, ekspresi fokus
+  [12.9, [-3.05, 1.22,  0.18], [-2.45, 0.92, -0.25], 48],  // masuk lewat jendela belakang driver
+  [14.0, [-2.06, 1.26,  0.10], [-2.48, 0.82, -0.45], 56],  // C: interior, setir+tuas (shift 13,7)
+  [15.5, [-2.08, 1.27, -0.02], [-2.48, 0.82, -0.45], 56],  // C: drift pelan di kokpit
+  [16.9, [-2.12, 1.24, -0.30], [-2.48, 0.80, -0.45], 54],  // C/F: shift 16,3, mulai keluar
+  [18.0, [-2.16, 1.14, -1.25], [-1.60, 0.85, -0.60], 52],  // keluar lewat tengah windshield
+  [19.2, [-1.15, 1.28, -4.30], [0.55, 0.78,  0.35], 54],  // front tracking menuju mobil biru
+  [20.5, [0.18, 1.12, -1.35],  [1.77, 0.98,  0.90], 46],  // D: approach jendela samping biru
+  [21.9, [0.15, 1.18,  1.55],  [1.77, 0.99,  0.92], 42],  // D: side window tracking driver biru
+  [23.1, [0.90, 1.60,  4.00],  [1.00, 0.80,  0.40], 52],  // pull ke belakang-samping
+  [24.4, [2.20, 2.70,  7.40],  [0.00, 0.60, -1.60], 55],  // rear chase naik
+  [25.7, [0.50, 6.20,  8.40],  [0.00, 0.00, -3.20], 56],  // aerial menuju finish
+  [27.0, [-1.80, 8.20, 10.80], [0.00, 0.00, -3.80], 57],  // aerial pull-back finish
 ];
-function cameraAt(t) {
-  let i = camShots.findIndex(s => t >= s[0] && t < s[1]);
-  if (i < 0) i = camShots.length - 1;
-  const s = camShots[i];
-  const blend = 0.7; // transisi halus antar shot, tanpa lompatan
-  let pos = s[2].slice(), look = s[3].slice(), fov = s[4];
-  const lt = clamp((t - s[0]) / (s[1] - s[0]), 0, 1);
-  // dolly push-in/pull-back dengan akselerasi natural (ease in-out)
-  const dollyK = 1 - (s[5] || 0) * smooth(lt);
-  pos[0] *= dollyK; pos[2] *= dollyK;
-  // drift lateral pelan + naik-turun halus di dalam shot
-  pos[0] += Math.sin(lt * Math.PI) * (i % 2 ? -0.35 : 0.35);
-  pos[1] += Math.sin(lt * Math.PI) * 0.35;
-  pos[0] = clamp(pos[0], -3.9, 3.9); // jangan clipping dinding gang
-  if (i > 0 && t - s[0] < blend) {
-    const p = camShots[i - 1], k = smooth((t - s[0]) / blend);
-    pos = pos.map((v, j) => lerp(p[2][j], v, k));
-    look = look.map((v, j) => lerp(p[3][j], v, k));
-    fov = lerp(p[4], fov, k);
-  }
+// Catmull-Rom non-uniform (Barry-Goldman) untuk vektor 3D / skalar.
+function crVec(p0, p1, p2, p3, t0, t1, t2, t3, t) {
+  const lerp3 = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
+  const a1 = lerp3(p0, p1, (t - t0) / (t1 - t0));
+  const a2 = lerp3(p1, p2, (t - t1) / (t2 - t1));
+  const a3 = lerp3(p2, p3, (t - t2) / (t3 - t2));
+  const b1 = lerp3(a1, a2, (t - t0) / (t2 - t0));
+  const b2 = lerp3(a2, a3, (t - t1) / (t3 - t1));
+  return lerp3(b1, b2, (t - t1) / (t2 - t1));
+}
+function cinematicCameraAt(t) {
+  t = clamp(t, 0, DUR - 0.001);
+  let i = camKeys.findIndex(k => t < k[0]) - 1;
+  if (i < 0) i = 0;
+  if (i > camKeys.length - 2) i = camKeys.length - 2;
+  const k1 = camKeys[i], k2 = camKeys[i + 1];
+  // key tetangga; di ujung dicerminkan agar kecepatan awal/akhir halus
+  const k0 = i > 0 ? camKeys[i - 1]
+    : [k1[0] - (k2[0] - k1[0]), k1[1].map((v, j) => 2 * v - k2[1][j]), k1[2].map((v, j) => 2 * v - k2[2][j]), 2 * k1[3] - k2[3]];
+  const k3 = i + 2 < camKeys.length ? camKeys[i + 2]
+    : [k2[0] + (k2[0] - k1[0]), k2[1].map((v, j) => 2 * v - k1[1][j]), k2[2].map((v, j) => 2 * v - k1[2][j]), 2 * k2[3] - k1[3]];
+  const pos = crVec(k0[1], k1[1], k2[1], k3[1], k0[0], k1[0], k2[0], k3[0], t);
+  const look = crVec(k0[2], k1[2], k2[2], k3[2], k0[0], k1[0], k2[0], k3[0], t);
+  const fov = crVec([k0[3], 0, 0], [k1[3], 0, 0], [k2[3], 0, 0], [k3[3], 0, 0],
+    k0[0], k1[0], k2[0], k3[0], t)[0];
+  pos[0] = clamp(pos[0], -3.9, 3.9); // jangan clipping dinding gang (interior |x|<3,9 juga)
   return { pos, look, fov };
 }
+window.__cameraAt = cinematicCameraAt; // untuk QC kontinuitas kamera
 
-// ---------- opening pre-race warm-up (0-7 dtk) ----------
-// Orbit kontinu mengelilingi kedua mobil: extreme low front -> samping
-// -> close-up exhaust (ignition 2,6 dtk) -> revs -> headlight -> wide
-// front siap start, lalu crane arc mulus ke rear chase balapan.
-// [t, pos, look, fov]
-const openKeys = [
-  [0.0, [-3.4, 0.32, -6.4], [-2.15, 0.42, -2.7], 55],  // extreme low front merah
-  [1.2, [-4.0, 0.55, -4.8], [-2.5, 0.45, -2.4], 52],   // headlight + roda depan
-  [2.2, [-4.0, 0.75, 0.8], [-2.15, 0.55, -0.4], 54],   // low side, refleksi bodi
-  [3.2, [-3.2, 0.42, 4.6], [-2.15, 0.38, 1.9], 50],    // close-up exhaust: ignition+idle
-  [4.2, [0.2, 0.50, 6.2], [0, 0.42, 2.2], 54],         // kedua exhaust, revs naik
-  [5.0, [4.0, 0.80, 4.8], [2.3, 0.50, 0.8], 52],       // low side biru, roda+bodi
-  [5.8, [3.6, 0.40, -3.8], [2.15, 0.45, -1.8], 52],    // low front biru, final rev
-  [6.6, [1.6, 1.25, -9.8], [0, 0.65, 0], 58],          // wide front siap start
-  [7.0, [0.6, 2.6, -10.5], [0, 0.6, 0], 60],           // crane naik, launch
-];
-function openingCameraAt(t) {
-  let i = openKeys.findIndex(k => t < k[0]);
-  if (i < 0) i = openKeys.length - 1;
-  if (i === 0) { const k = openKeys[0]; return { pos: k[1].slice(), look: k[2].slice(), fov: k[3] }; }
-  const a = openKeys[i - 1], b = openKeys[i];
-  const k = smooth((t - a[0]) / (b[0] - a[0]));   // ease in-out, tanpa lompatan
-  return {
-    pos: a[1].map((v, j) => lerp(v, b[1][j], k)),
-    look: a[2].map((v, j) => lerp(v, b[2][j], k)),
-    fov: lerp(a[3], b[3], k),
-  };
-}
 // Level rev opening 0..1 sinkron audio.py: diam -> ignition 2,6 ->
 // idle -> blip makin agresif -> final rev 5,8-6,8 -> launch.
 function revLevel(t) {
@@ -1627,7 +1640,7 @@ let __proRender = () => renderer.render(scene, camera);
       c=clamp(c,vec3(0.0),vec3(6.0));
       c+=texture2D(tBloom,vUv).rgb*0.85;                       // emissive bloom
       c=mix(c, c*c*(3.0-2.0*c), 0.26);                          // kontras sinematik
-      c=max(c-vec3(0.018,0.016,0.010),0.0);                      // deep cinematic blacks
+      c=max(c-vec3(0.010,0.009,0.006),0.0);                      // deep cinematic blacks
       float l=dot(c,vec3(0.2126,0.7152,0.0722));
       c=mix(vec3(l),c,1.22);                                    // saturasi kaya
       c+=vec3(0.010,0.034,0.095)*(1.0-smoothstep(0.0,0.55,l));  // bayangan cool blue/ungu
@@ -1686,14 +1699,332 @@ let __proRender = () => renderer.render(scene, camera);
 // Mobil selalu di sekitar origin (dunia yang bergerak), jadi rig lampu
 // relatif terhadap mobil: rim biru/ungu dari belakang-samping membentuk
 // siluet bodi, key oranye hangat dari depan-atas menonjolkan kap/atap.
-const rimBlue = new THREE.PointLight(0x4a7dff, 260, 60, 1.9);
+const rimBlue = new THREE.PointLight(0x4a7dff, 150, 60, 1.9);
 rimBlue.position.set(-7.5, 3.4, 9.5); scene.add(rimBlue);
-const rimPurple = new THREE.PointLight(0x8a4dff, 200, 60, 1.9);
+const rimPurple = new THREE.PointLight(0x8a4dff, 120, 60, 1.9);
 rimPurple.position.set(7.5, 3.0, 9.5); scene.add(rimPurple);
-const keyWarm = new THREE.PointLight(0xff9a3c, 180, 55, 1.9);
+const keyWarm = new THREE.PointLight(0xff9a3c, 110, 55, 1.9);
 keyWarm.position.set(0, 5.2, -10.5); scene.add(keyWarm);
-const fillCool = new THREE.PointLight(0x6fa8ff, 90, 50, 2.0);
+const fillCool = new THREE.PointLight(0x6fa8ff, 60, 50, 2.0);
 fillCool.position.set(0, 6.5, 2); scene.add(fillCool);
+
+// ---------- DRIVER terlihat di kokpit (kedua mobil) ----------
+// Driver prosedural low-poly rapi, sama di kedua mobil (hanya warna aksen
+// baju/stripe mengikuti warna mobil). Koordinat lokal mobil: depan -Z,
+// kabin z -0,5..0,8, driver kiri x=-0,38, kepala y~1,02, setir z~-0,02.
+// Animasi murni fungsi t (deterministik): napas + gerak kepala halus,
+// badan terdorong ke belakang saat launch & surge akhir, tangan kiri
+// selalu di setir, tangan kanan pindah ke tuas persneling pada
+// t=13,7 dan t=16,3 (timestamp audio) lalu kembali ke setir.
+const DRIVER_X = -0.38;
+function driverMaterials(accentColor) {
+  const std = (color, rough = 0.75, emissiveK = 0.16) => new THREE.MeshStandardMaterial({
+    color, roughness: rough, metalness: 0.0, flatShading: true,
+    emissive: new THREE.Color(color).multiplyScalar(emissiveK),
+  });
+  return {
+    skin: std(0xe8b088, 0.62, 0.20),
+    hair: std(0x33200f, 0.88, 0.12),
+    jacket: std(0x3d465e, 0.82, 0.16),
+    shirt: std(accentColor, 0.78, 0.30),
+    pants: std(0x3a4258, 0.85, 0.20),
+    shoe: std(0x17181d, 0.7, 0.10),
+    seat: std(0x2a2d38, 0.9, 0.16),
+    seatAccent: std(accentColor, 0.8, 0.14),
+    trim: std(0x23252d, 0.85, 0.10),
+    dark: std(0x101116, 0.6, 0.08),
+    eye: new THREE.MeshBasicMaterial({ color: 0x140d0a }),
+    eyeWhite: new THREE.MeshBasicMaterial({ color: 0xf4ede2 }),
+    screen: new THREE.MeshBasicMaterial({ color: 0x17475c }),
+    screenWarm: new THREE.MeshBasicMaterial({ color: 0xa86a30 }),
+  };
+}
+function dMesh(geo, mat, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  return m;
+}
+function limbMesh(r, mat) {
+  // silinder satuan: diposisikan/di-orientasikan antar dua titik tiap frame
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.88, r, 1, 10), mat);
+  m.castShadow = true;
+  return m;
+}
+const _lv1 = new THREE.Vector3(), _lv2 = new THREE.Vector3(), _lv3 = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
+function setLimb(mesh, ax, ay, az, bx, by, bz) {
+  _lv1.set(ax, ay, az); _lv2.set(bx, by, bz);
+  _lv3.subVectors(_lv2, _lv1);
+  const len = Math.max(_lv3.length(), 0.001);
+  mesh.position.copy(_lv1).addScaledVector(_lv3, 0.5);
+  mesh.scale.set(1, len, 1);
+  mesh.quaternion.setFromUnitVectors(_up, _lv3.normalize());
+}
+function buildSeat(M, x) {
+  const g = new THREE.Group();
+  const cushion = dMesh(new THREE.BoxGeometry(0.52, 0.15, 0.54), M.seat, x, 0.42, 0.36);
+  g.add(cushion);
+  for (const sx of [-1, 1]) {
+    const bolster = dMesh(new THREE.BoxGeometry(0.11, 0.20, 0.50), M.seat, x + sx * 0.26, 0.48, 0.36);
+    bolster.rotation.z = -sx * 0.35; g.add(bolster);
+  }
+  const back = dMesh(new THREE.BoxGeometry(0.52, 0.66, 0.15), M.seat, x, 0.75, 0.63);
+  back.rotation.x = 0.17; g.add(back);
+  const stripe = dMesh(new THREE.BoxGeometry(0.08, 0.60, 0.03), M.seatAccent, x, 0.79, 0.545);
+  stripe.rotation.x = 0.17; g.add(stripe);
+  for (const sx of [-1, 1]) {
+    const wing = dMesh(new THREE.BoxGeometry(0.11, 0.62, 0.16), M.seat, x + sx * 0.27, 0.80, 0.58);
+    wing.rotation.x = 0.17; wing.rotation.z = -sx * 0.22; g.add(wing);
+  }
+  const headrest = dMesh(new THREE.BoxGeometry(0.31, 0.19, 0.13), M.seat, x, 1.05, 0.72);
+  headrest.rotation.x = 0.17; g.add(headrest);
+  return g;
+}
+function buildDriver(car, accentColor, phase) {
+  const M = driverMaterials(accentColor);
+  const root = new THREE.Group(); // ruang lokal mobil
+  car.add(root);
+
+  // ----- interior: lantai, panel pintu, dash, konsol, jok -----
+  root.add(dMesh(new THREE.BoxGeometry(1.52, 0.09, 1.85), M.trim, 0, 0.30, 0.02)); // lantai kabin
+  root.add(dMesh(new THREE.BoxGeometry(1.52, 0.70, 0.10), M.trim, 0, 0.65, 0.92)); // bulkhead belakang jok
+  for (const sx of [-1, 1]) {
+    root.add(dMesh(new THREE.BoxGeometry(0.07, 0.52, 1.35), M.trim, sx * 0.73, 0.60, 0.02)); // panel pintu
+    root.add(dMesh(new THREE.BoxGeometry(0.03, 0.045, 1.10), M.seatAccent, sx * 0.69, 0.74, 0.02)); // strip aksen pintu
+  }
+  const dash = dMesh(new THREE.BoxGeometry(1.46, 0.22, 0.44), M.trim, 0, 0.79, -0.54);
+  dash.rotation.x = 0.10; root.add(dash);
+  const dashTop = dMesh(new THREE.BoxGeometry(1.46, 0.07, 0.52), M.dark, 0, 0.905, -0.52);
+  dashTop.rotation.x = 0.10; root.add(dashTop);
+  const cluster = dMesh(new THREE.BoxGeometry(0.30, 0.14, 0.03), M.screen, DRIVER_X, 0.885, -0.345);
+  cluster.rotation.x = -0.28; root.add(cluster);
+  const clusterBar = dMesh(new THREE.BoxGeometry(0.28, 0.035, 0.035), M.screenWarm, DRIVER_X, 0.925, -0.335);
+  clusterBar.rotation.x = -0.28; root.add(clusterBar);
+  const centerScreen = dMesh(new THREE.BoxGeometry(0.30, 0.19, 0.03), M.screen, 0.10, 0.91, -0.46);
+  centerScreen.rotation.set(-0.18, 0.28, 0); root.add(centerScreen);
+  root.add(dMesh(new THREE.BoxGeometry(0.34, 0.24, 1.00), M.trim, 0, 0.50, 0.20)); // konsol tengah
+  root.add(buildSeat(M, DRIVER_X));
+  root.add(buildSeat(M, 0.38)); // jok penumpang kosong
+
+  // ----- setir + kolom -----
+  const column = limbMesh(0.032, M.dark);
+  setLimb(column, DRIVER_X, 0.80, -0.40, DRIVER_X, 0.835, -0.06);
+  root.add(column);
+  const wheelTilt = new THREE.Group();
+  wheelTilt.position.set(DRIVER_X, 0.845, -0.02);
+  wheelTilt.rotation.x = -0.30; // bidang setir miring ke driver
+  root.add(wheelTilt);
+  const wheelSpin = new THREE.Group();
+  wheelTilt.add(wheelSpin);
+  const rim = dMesh(new THREE.TorusGeometry(0.185, 0.027, 10, 28), M.dark);
+  wheelSpin.add(rim);
+  const rimAccent = dMesh(new THREE.TorusGeometry(0.185, 0.029, 8, 10, 0.7), M.seatAccent);
+  rimAccent.rotation.z = Math.PI / 2 - 0.35; wheelSpin.add(rimAccent); // penanda atas setir
+  for (const a of [Math.PI, 0, -Math.PI / 2]) {
+    const spoke = dMesh(new THREE.BoxGeometry(0.17, 0.045, 0.035), M.trim,
+      Math.cos(a) * 0.095, Math.sin(a) * 0.095, 0);
+    spoke.rotation.z = a; wheelSpin.add(spoke);
+  }
+  const hub = dMesh(new THREE.CylinderGeometry(0.062, 0.062, 0.06, 14), M.trim);
+  hub.rotation.x = Math.PI / 2; wheelSpin.add(hub);
+  const hubLogo = dMesh(new THREE.CylinderGeometry(0.030, 0.030, 0.065, 12), M.seatAccent);
+  hubLogo.rotation.x = Math.PI / 2; wheelSpin.add(hubLogo);
+
+  // ----- tuas persneling (pivot di konsol) -----
+  const boot = dMesh(new THREE.CylinderGeometry(0.045, 0.085, 0.10, 12), M.dark, -0.12, 0.64, 0.14);
+  root.add(boot);
+  const shifter = new THREE.Group();
+  shifter.position.set(-0.12, 0.66, 0.14);
+  root.add(shifter);
+  const lever = dMesh(new THREE.CylinderGeometry(0.016, 0.020, 0.17, 10), M.trim, 0, 0.085, 0);
+  shifter.add(lever);
+  const knob = dMesh(new THREE.SphereGeometry(0.042, 14, 10), M.dark, 0, 0.185, 0);
+  knob.scale.set(0.9, 1.1, 0.9); shifter.add(knob);
+  const knobTop = dMesh(new THREE.SphereGeometry(0.020, 10, 8), M.seatAccent, 0, 0.222, 0);
+  shifter.add(knobTop);
+
+  // ----- pedal -----
+  const gasPedal = dMesh(new THREE.BoxGeometry(0.09, 0.17, 0.03), M.dark, -0.26, 0.24, -0.54);
+  gasPedal.rotation.x = -0.55; root.add(gasPedal);
+  const brakePedal = dMesh(new THREE.BoxGeometry(0.13, 0.11, 0.03), M.dark, -0.45, 0.26, -0.54);
+  brakePedal.rotation.x = -0.55; root.add(brakePedal);
+
+  // ----- badan driver (pivot pinggul, bisa terdorong ke belakang) -----
+  const torso = new THREE.Group();
+  torso.position.set(DRIVER_X, 0.52, 0.40);
+  root.add(torso);
+  const pelvis = dMesh(new THREE.SphereGeometry(0.185, 14, 10), M.pants, 0, 0.02, 0.02);
+  pelvis.scale.set(1.05, 0.72, 0.85); torso.add(pelvis);
+  const chest = dMesh(new THREE.CylinderGeometry(0.160, 0.195, 0.42, 14), M.jacket, 0, 0.22, 0);
+  chest.scale.set(1.12, 1, 0.74); torso.add(chest);
+  const chestTop = dMesh(new THREE.SphereGeometry(0.175, 14, 10), M.jacket, 0, 0.40, 0);
+  chestTop.scale.set(1.22, 0.62, 0.78); torso.add(chestTop);
+  const shirtPanel = dMesh(new THREE.BoxGeometry(0.17, 0.36, 0.045), M.shirt, 0, 0.23, -0.125);
+  shirtPanel.rotation.x = 0.06; torso.add(shirtPanel);
+  const zipper = dMesh(new THREE.BoxGeometry(0.025, 0.38, 0.02), M.dark, 0, 0.23, -0.152);
+  torso.add(zipper);
+  for (const sx of [-1, 1]) { // bahu + stripe lengan aksen
+    const shoulder = dMesh(new THREE.SphereGeometry(0.088, 12, 9), M.jacket, sx * 0.205, 0.40, 0);
+    torso.add(shoulder);
+  }
+  const collar = dMesh(new THREE.CylinderGeometry(0.085, 0.105, 0.09, 12), M.shirt, 0, 0.465, 0.01);
+  torso.add(collar);
+  const neck = dMesh(new THREE.CylinderGeometry(0.052, 0.058, 0.11, 10), M.skin, 0, 0.475, -0.005);
+  torso.add(neck);
+  // sabuk pengaman diagonal
+  const belt = dMesh(new THREE.BoxGeometry(0.055, 0.52, 0.018), M.dark, -0.03, 0.25, -0.145);
+  belt.rotation.z = 0.62; torso.add(belt);
+
+  // ----- kepala + rambut + wajah fokus -----
+  const head = new THREE.Group();
+  head.position.set(0, 0.50, -0.02); // pusat kepala abs y=1,02
+  torso.add(head);
+  const skull = dMesh(new THREE.SphereGeometry(0.124, 18, 14), M.skin);
+  skull.scale.set(0.90, 1.06, 0.96); head.add(skull);
+  const jaw = dMesh(new THREE.SphereGeometry(0.088, 14, 10), M.skin, 0, -0.055, -0.018);
+  jaw.scale.set(0.88, 0.82, 0.92); head.add(jaw);
+  for (const sx of [-1, 1]) {
+    const ear = dMesh(new THREE.SphereGeometry(0.032, 10, 8), M.skin, sx * 0.102, -0.005, 0.005);
+    ear.scale.set(0.45, 0.85, 0.65); head.add(ear);
+    // mata fokus: putih + pupil menatap lurus ke depan (-Z)
+    const eyeW = dMesh(new THREE.SphereGeometry(0.021, 10, 8), M.eyeWhite, sx * 0.041, 0.012, -0.098);
+    eyeW.scale.set(1.15, 0.78, 0.55); head.add(eyeW);
+    const pupil = dMesh(new THREE.SphereGeometry(0.0105, 8, 8), M.eye, sx * 0.041, 0.012, -0.112);
+    head.add(pupil);
+    // alis menukik ke tengah = ekspresi fokus/tegang
+    const brow = dMesh(new THREE.BoxGeometry(0.052, 0.013, 0.014), M.hair, sx * 0.043, 0.048, -0.104);
+    brow.rotation.z = sx * 0.38; brow.rotation.y = -sx * 0.15; head.add(brow);
+    const sideburn = dMesh(new THREE.BoxGeometry(0.020, 0.075, 0.045), M.hair, sx * 0.100, 0.030, -0.028);
+    head.add(sideburn);
+  }
+  const nose = dMesh(new THREE.ConeGeometry(0.020, 0.055, 8), M.skin, 0, -0.022, -0.112);
+  nose.rotation.x = -Math.PI / 2 - 0.25; head.add(nose);
+  const mouth = dMesh(new THREE.BoxGeometry(0.048, 0.011, 0.012),
+    new THREE.MeshBasicMaterial({ color: 0x6e3b2e }), 0, -0.068, -0.096);
+  head.add(mouth);
+  // rambut: cap atas + belakang + poni menyamping (wajah tetap terbuka)
+  const hairCap = dMesh(new THREE.SphereGeometry(0.130, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), M.hair, 0, 0.022, 0.020);
+  hairCap.scale.set(0.94, 1.04, 1.0); hairCap.rotation.x = -0.30; head.add(hairCap);
+  const hairBack = dMesh(new THREE.SphereGeometry(0.108, 14, 10), M.hair, 0, 0.014, 0.058);
+  hairBack.scale.set(0.90, 0.98, 0.78); head.add(hairBack);
+  const fringe = dMesh(new THREE.BoxGeometry(0.150, 0.040, 0.050), M.hair, 0.012, 0.106, -0.080);
+  fringe.rotation.set(0.35, 0, -0.10); head.add(fringe);
+
+  // ----- lengan & kaki (segmen antar titik, di-update per frame) -----
+  const armL = { up: limbMesh(0.062, M.jacket), fore: limbMesh(0.050, M.jacket),
+                 cuff: limbMesh(0.054, M.shirt), hand: dMesh(new THREE.SphereGeometry(0.044, 12, 9), M.skin) };
+  const armR = { up: limbMesh(0.062, M.jacket), fore: limbMesh(0.050, M.jacket),
+                 cuff: limbMesh(0.054, M.shirt), hand: dMesh(new THREE.SphereGeometry(0.044, 12, 9), M.skin) };
+  for (const a of [armL, armR]) {
+    a.hand.scale.set(0.85, 1.05, 1.15);
+    root.add(a.up, a.fore, a.cuff, a.hand);
+    // ibu jari kecil
+    const thumb = dMesh(new THREE.SphereGeometry(0.020, 8, 7), M.skin, 0.035, 0.01, -0.03);
+    a.hand.add(thumb);
+  }
+  const legL = { thigh: limbMesh(0.088, M.pants), shin: limbMesh(0.066, M.pants),
+                 shoe: dMesh(new THREE.BoxGeometry(0.11, 0.07, 0.27), M.shoe) };
+  const legR = { thigh: limbMesh(0.088, M.pants), shin: limbMesh(0.066, M.pants),
+                 shoe: dMesh(new THREE.BoxGeometry(0.11, 0.07, 0.27), M.shoe) };
+  for (const l of [legL, legR]) {
+    const toe = dMesh(new THREE.BoxGeometry(0.105, 0.05, 0.06), M.seatAccent, 0, -0.008, -0.15);
+    l.shoe.add(toe);
+    root.add(l.thigh, l.shin, l.shoe);
+  }
+
+  // lampu kabin hangat agar driver terbaca di malam hari
+  const cabinLight = new THREE.PointLight(0xffd9b0, 2.6, 3.6, 1.8);
+  cabinLight.position.set(-0.18, 1.26, 0.02);
+  root.add(cabinLight);
+  const dashGlow = new THREE.PointLight(0x9fd8e8, 0.12, 1.6, 2.0);
+  dashGlow.position.set(DRIVER_X, 0.95, -0.25);
+  root.add(dashGlow);
+
+  car.userData.driver = { root, torso, head, armL, armR, legL, legR,
+                          wheelSpin, shifter, gasPedal, phase };
+  return car.userData.driver;
+}
+buildDriver(carRed, 0xc22430, 0);
+buildDriver(carBlue, 0x2456c8, 2.1);
+
+// Seberapa jauh tangan kanan ke tuas (0=setir, 1=tuas) + tarikan tuas.
+// Shift pada t=13,7 & 16,3 (audio): meraih ~0,33 dtk, menarik, kembali.
+function gearShiftAt(t) {
+  let reach = 0, pull = 0;
+  for (const c of [13.7, 16.3]) {
+    reach = Math.max(reach, seg(t, c - 0.33, c + 0.02) * (1 - seg(t, c + 0.30, c + 0.68)));
+    pull = Math.max(pull, seg(t, c + 0.02, c + 0.20) * (1 - seg(t, c + 0.34, c + 0.70)));
+  }
+  return { reach, pull };
+}
+function updateDriver(car, t, rt, rev) {
+  const d = car.userData.driver;
+  if (!d) return;
+  const ph = d.phase;
+  // reaksi akselerasi: terdorong ke belakang saat launch (rt~0) & surge
+  // akhir (rt 16,5-19,5), plus getaran rev opening yang sangat halus
+  const launchPress = t >= OPEN ? Math.exp(-rt * 1.15) * seg(rt, 0, 0.28) : 0;
+  const surgePress = seg(rt, 16.4, 17.4) * (1 - seg(rt, 19.0, 19.9)) * 0.55;
+  const press = clamp(launchPress + surgePress, 0, 1);
+  const breathe = Math.sin(t * 1.7 + ph) * 0.004;
+  const vib = rev * 0.0035 * Math.sin(t * 61 + ph * 7);
+  const dz = press * 0.050 + vib;           // torso mundur ke jok
+  const dy = -press * 0.014 + breathe;
+  d.torso.position.set(DRIVER_X, 0.52 + dy, 0.40 + dz);
+  d.torso.rotation.x = 0.10 + press * 0.10 + rev * 0.012 * Math.sin(t * 3.1 + ph);
+  // kepala: fokus ke depan, scan halus, menahan g-force (sedikit menunduk
+  // melawan dorongan), anggukan kecil mengikuti rev
+  d.head.rotation.set(
+    0.10 - press * 0.13 + 0.020 * Math.sin(t * 0.9 + ph) + rev * 0.018 * Math.sin(t * 6.3 + ph),
+    0.07 * Math.sin(t * 0.55 + ph * 1.7),
+    0.025 * Math.sin(t * 0.8 + ph));
+  d.head.position.z = -0.02 + press * 0.018;
+
+  // setir: koreksi kecil kontinu, lebih hidup saat ngebut
+  const steer = (0.10 * Math.sin(rt * 0.85 + ph) + 0.05 * Math.sin(rt * 2.3 + ph * 3))
+    * clamp(rt / 2.5, 0, 1) + rev * 0.03 * Math.sin(t * 9 + ph);
+  d.wheelSpin.rotation.z = steer;
+
+  // titik bahu/siku mengikuti torso; tangan di rim setir (9 & 3 lewat)
+  const shY = 0.52 + dy + 0.40, shZ = 0.40 + dz;
+  const gripY = 0.845 + 0.012, gripZ = -0.005;
+  const handL = [DRIVER_X - 0.185, gripY - Math.sin(steer) * 0.10, gripZ];
+  const handRwheel = [DRIVER_X + 0.185, gripY + Math.sin(steer) * 0.10, gripZ];
+  const { reach, pull } = gearShiftAt(t);
+  d.shifter.rotation.x = -0.06 + pull * 0.42; // tuas ditarik ke belakang
+  const knobPos = [-0.12, 0.66 + Math.cos(pull * 0.42) * 0.19, 0.14 + Math.sin(pull * 0.42) * 0.19];
+  const handR = handRwheel.map((v, j) => lerp(v, knobPos[j], reach));
+  const elbowL = [DRIVER_X - 0.30, 0.66 + dy, 0.16 + dz * 0.6];
+  const elbowR = [lerp(DRIVER_X + 0.30, -0.02, reach), lerp(0.66, 0.58, reach) + dy,
+                  lerp(0.16, 0.30, reach) + dz * 0.6];
+  setLimb(d.armL.up, DRIVER_X - 0.205, shY, shZ, ...elbowL);
+  setLimb(d.armL.fore, ...elbowL, ...handL);
+  setLimb(d.armL.cuff, lerp(elbowL[0], handL[0], 0.78), lerp(elbowL[1], handL[1], 0.78),
+          lerp(elbowL[2], handL[2], 0.78), ...handL);
+  d.armL.hand.position.set(...handL);
+  d.armL.hand.rotation.z = 0.5;
+  setLimb(d.armR.up, DRIVER_X + 0.205, shY, shZ, ...elbowR);
+  setLimb(d.armR.fore, ...elbowR, ...handR);
+  setLimb(d.armR.cuff, lerp(elbowR[0], handR[0], 0.78), lerp(elbowR[1], handR[1], 0.78),
+          lerp(elbowR[2], handR[2], 0.78), ...handR);
+  d.armR.hand.position.set(...handR);
+  d.armR.hand.rotation.z = lerp(-0.5, 0.15, reach);
+
+  // kaki: kiri istirahat, kanan menekan gas (rev opening / ngebut)
+  const gas = t < OPEN ? clamp(rev, 0, 1) : clamp(0.72 + 0.28 * Math.sin(rt * 1.4 + ph), 0, 1);
+  d.gasPedal.rotation.x = -0.55 + gas * 0.22;
+  const hipY = 0.55 + dy;
+  setLimb(d.legL.thigh, DRIVER_X - 0.11, hipY, 0.36, DRIVER_X - 0.14, 0.50, -0.10);
+  setLimb(d.legL.shin, DRIVER_X - 0.14, 0.50, -0.10, DRIVER_X - 0.12, 0.17, -0.37);
+  d.legL.shoe.position.set(DRIVER_X - 0.12, 0.15, -0.44);
+  d.legL.shoe.rotation.x = -0.18;
+  const ankleR = [DRIVER_X + 0.12, 0.19 - gas * 0.035, -0.40 - gas * 0.045];
+  setLimb(d.legR.thigh, DRIVER_X + 0.11, hipY, 0.36, DRIVER_X + 0.13, 0.50, -0.10);
+  setLimb(d.legR.shin, DRIVER_X + 0.13, 0.50, -0.10, ...ankleR);
+  d.legR.shoe.position.set(ankleR[0], ankleR[1] - 0.02, ankleR[2] - 0.07);
+  d.legR.shoe.rotation.x = -0.30 + gas * 0.28;
+}
 
 // ---------- render satu frame ----------
 function setParticles(points, fn) {
@@ -1704,7 +2035,7 @@ function setParticles(points, fn) {
 window.renderFrame = function (t) {
   t = clamp(t, 0, DUR - 0.001);
   const rt = clamp(t - OPEN, 0, 19.999);   // waktu balapan asli
-  const dist = distance(rt), spd = t < OPEN ? 0 : speedAt(rt);
+  const dist = distAt(rt, t), spd = t < OPEN ? 0 : speedAt(rt);
   const st = carState(rt);
   const rev = revLevel(t);                 // vibrasi warm-up sinkron audio
   const cars = [[carRed, st.red], [carBlue, st.blue]];
@@ -1724,6 +2055,10 @@ window.renderFrame = function (t) {
     for (const f of car.userData.flames) { f.scale.set(1, Math.max(flameK, 0.001), 1); f.visible = flameK > 0.05; }
   }
 
+  // driver kedua mobil: reaksi akselerasi, setir, gear shift 13,7/16,3
+  updateDriver(carRed, t, rt, rev);
+  updateDriver(carBlue, t, rt, rev);
+
   // dunia bergerak mundur sejauh dist, recycle modulo panjang trek
   for (const m of movers) {
     let z = m.z + dist;
@@ -1731,7 +2066,7 @@ window.renderFrame = function (t) {
     m.obj.position.z = z;
   }
   // gerbang finish: mobil melewatinya di t≈19.2
-  finish.position.z = dist - distance(19.2); // rt // negatif = di depan, 0 saat mobil melewati garis
+  finish.position.z = dist - distAt(19.2, OPEN + 19.2); // rt // negatif = di depan, 0 saat mobil melewati garis
   finish.visible = finish.position.z > -260 && finish.position.z < 40;
 
   // percikan dari ban saat drift / dekat pembatas
@@ -1805,35 +2140,20 @@ window.renderFrame = function (t) {
   });
   speedLines.children.forEach(l => l.material.opacity = clamp((spd - 24) / 40, 0, 0.55));
 
-  // kamera
-  const mid = { x: (st.red.x + st.blue.x) / 2, z: (st.red.z + st.blue.z) / 2 };
-  let cam;
-  if (t < OPEN) {
-    cam = openingCameraAt(t);
-  } else if (t < OPEN + 0.8) {
-    // crane arc seamless: wide front opening -> rear chase balapan,
-    // kamera melengkung naik melewati atas mobil, tanpa clipping/lompatan
-    const k = smooth((t - OPEN) / 0.8);
-    const a = openingCameraAt(OPEN), b = cameraAt(rt);
-    const arc = Math.sin(k * Math.PI) * 3.8;
-    cam = {
-      pos: a.pos.map((v, j) => lerp(v, b.pos[j], k) + (j === 1 ? arc : 0)),
-      look: a.look.map((v, j) => lerp(v, b.look[j], k)),
-      fov: lerp(a.fov, b.fov, k),
-    };
-  } else {
-    cam = cameraAt(rt);
-  }
-  const shake = clamp(spd / 46, 0, 1) * 0.012; // kamera smooth, shake sangat halus
+  // kamera: satu spline kontinu 0-27 dtk (tanpa cut/lompatan)
+  const cam = cinematicCameraAt(t);
+  // redam shake/FOV-kick/motion-blur selama shot interior (12,5-18,2)
+  const interiorK = seg(t, 12.5, 13.3) * (1 - seg(t, 17.4, 18.2));
+  const shake = clamp(spd / 46, 0, 1) * 0.007 * (1 - interiorK * 0.75); // sangat halus
   camera.position.set(
-    mid.x + cam.pos[0] + Math.sin(t * 39) * shake + Math.sin(t * 7.3) * shake * 0.7,
+    cam.pos[0] + Math.sin(t * 39) * shake + Math.sin(t * 7.3) * shake * 0.7,
     cam.pos[1] + Math.sin(t * 47 + 2) * shake + Math.sin(t * 5.9 + 1) * shake * 0.6,
-    mid.z + cam.pos[2]);
-  window.__blurK = clamp((spd - 18) / 46, 0, 1) * 0.016 * (window.__fpsK || 1); // motion blur saat ngebut
-  camera.lookAt(mid.x + cam.look[0], cam.look[1], mid.z + cam.look[2]);
-  camera.fov = cam.fov + clamp(spd - 40, 0, 14) * 0.55; // FOV kick saat ngebut
+    cam.pos[2]);
+  window.__blurK = clamp((spd - 18) / 46, 0, 1) * 0.008 * (window.__fpsK || 1) * (1 - interiorK * 0.85);
+  camera.lookAt(cam.look[0], cam.look[1], cam.look[2]);
+  camera.fov = cam.fov + clamp(spd - 40, 0, 14) * 0.38 * (1 - interiorK); // FOV kick halus saat ngebut
   camera.updateProjectionMatrix();
-  moon.target.position.set(mid.x, 0, mid.z - 10);
+  moon.target.position.set(0, 0, -10);
 
   __proUpdate(t, dist);
   __proRender();
@@ -1866,14 +2186,30 @@ window.__debug = { scene, camera, renderer, carRed, carBlue };
             emissive: new THREE.Color(bodyColor).multiplyScalar(0.05),
           });
         }
+        // kaca: TintedGlass alpha 0,786 terlalu opaque -> transparan
+        // realistis ~0,30 agar driver terlihat; kaca lain juga transparan
+        if (c.name === 'TintedGlass' || c.name === 'Glass' || c.name === 'Glass.001' || c.name === 'RoughGlass') {
+          const op = c.name === 'TintedGlass' ? 0.25 : c.name === 'RoughGlass' ? 0.24 : 0.14;
+          const gm = new THREE.MeshPhysicalMaterial({
+            color: 0x24384a, transparent: true, opacity: op, depthWrite: false,
+            roughness: 0.14, metalness: 0.0, clearcoat: 0.35, clearcoatRoughness: 0.12,
+            envMapIntensity: 0.38, specularIntensity: 0.4,
+          });
+          gm.name = c.name;
+          return gm;
+        }
+        if (c.name === 'material_14') c.color.set(0x2b2e36); // trim interior jangan hitam pekat
         if (c.name === 'Light' && c.emissive) { c.emissive.set(0xfff3d8); c.emissiveIntensity = 4.6; }      // headlight tajam -> bloom
         if (c.name === 'Glass_Red' && c.emissive) { c.emissive.set(0xff1620); c.emissiveIntensity = 3.0; }
         if ('envMapIntensity' in c) c.envMapIntensity = 1.15;
         return c;
       });
       o.material = Array.isArray(o.material) ? cloned : cloned[0];
-      // outline tinta tipis hanya pada panel bodi (displacement normal, bukan scale)
-      if (cloned.some(m => m.isMeshPhysicalMaterial)) {
+      if (cloned.some(m => m.transparent && m.depthWrite === false)) o.renderOrder = 6; // kaca digambar terakhir
+      // outline tinta tipis hanya pada panel bodi cat (displacement normal,
+      // bukan scale); kaca TIDAK boleh kena outline: shell BackSide-nya
+      // opaque dan akan menelan driver di balik kaca
+      if (mats.some(m => m.name === 'material')) {
         const ol = new THREE.Mesh(o.geometry, inkOutlineMat);
         ol.raycast = () => {}; o.add(ol);
       }
