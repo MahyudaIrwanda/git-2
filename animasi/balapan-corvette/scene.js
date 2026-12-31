@@ -949,36 +949,40 @@ function carState(t) {
 
 // ---------- kamera sinematik ----------
 const camShots = [
-  // Sudut dipilih agar kedua mobil SELALU terpisah visual: chase agak tinggi,
-  // samping, dan depan 3/4 offset — hindari kamera lurus segaris yang membuat
-  // mobil belakang tertutup mobil depan. Semua di dalam gang (x maks 3,9).
-  [0.0, 3.4, [0, 3.4, 11.8], [0, 0.6, -6], 62],         // chase tinggi: dua jalur terbaca jelas
-  [3.4, 6.6, [-3.7, 2.3, 7.8], [0.4, 0.7, -2], 60],     // samping mepet dinding, diagonal terpisah
-  [6.6, 9.8, [2.9, 3.1, -12.2], [-0.2, 0.7, 2], 58],    // depan 3/4 tinggi, dua grille terpisah
-  [9.8, 12.4, [0, 7.6, 6.8], [0, 0, -3.2], 56],         // atas gang: dua jalur lurus terlihat penuh
-  [12.4, 15.6, [-2.7, 1.5, -11.4], [0.3, 0.8, 2], 62],  // low front offset kiri
-  [15.6, 18.2, [-2.9, 2.7, 10.8], [0.3, 0.7, -5], 64],  // chase samping sprint
-  [18.2, 20.0, [2.3, 3.5, -13.2], [-0.2, 0.9, 4], 58],  // finish depan 3/4 tinggi
+  // Koreografi sinematik Hollywood. Mobil tetap jalan LURUS sejajar terpisah
+  // (carState tidak diubah); "overtaking" diterjemahkan jadi tracking dinamis
+  // menyamping, bukan gerakan mobil. Kamera selalu di dalam gang (|x|<=3.9),
+  // offset diagonal agar siluet dua mobil tidak pernah menyatu.
+  // [t0, t1, pos, look, fov, dolly] dolly: + push-in, - pull-back (mundur)
+  [0.0, 2.8, [-1.0, 1.05, 8.4], [0.15, 0.65, -7], 60, 0.16],   // rear chase rendah
+  [2.8, 5.4, [-3.85, 0.6, 5.6], [0.2, 0.55, -2.2], 62, 0.05],  // low-angle side tracking, roda+aspal
+  [5.4, 8.0, [-1.6, 1.0, -9.2], [0.25, 0.72, 3], 58, -0.10],  // front tracking mundur, headlight
+  [8.0, 10.2, [3.85, 1.7, 5.2], [-0.35, 0.7, -2.4], 60, 0.12],  // dynamic side tracking (pengganti overtake)
+  [10.2, 12.2, [0, 9.6, 7.6], [0, 0, -4.2], 55, 0.06],          // aerial overhead gang
+  [12.2, 14.6, [-3.65, 0.72, -3.4], [-1.95, 0.5, -1.7], 50, 0.10], // close-up roda depan + headlight merah
+  [14.6, 17.2, [1.9, 1.45, 10.2], [-0.25, 0.7, -6], 66, 0.18],  // rear chase sprint, FOV lebar
+  [17.2, 20.0, [2.4, 2.3, -12.8], [-0.1, 0.85, 4], 58, -0.06],  // finish front 3/4
 ];
 function cameraAt(t) {
   let i = camShots.findIndex(s => t >= s[0] && t < s[1]);
   if (i < 0) i = camShots.length - 1;
   const s = camShots[i];
-  const blend = 0.9; // detik transisi halus antar shot
+  const blend = 0.7; // transisi halus antar shot, tanpa lompatan
   let pos = s[2].slice(), look = s[3].slice(), fov = s[4];
+  const lt = clamp((t - s[0]) / (s[1] - s[0]), 0, 1);
+  // dolly push-in/pull-back dengan akselerasi natural (ease in-out)
+  const dollyK = 1 - (s[5] || 0) * smooth(lt);
+  pos[0] *= dollyK; pos[2] *= dollyK;
+  // drift lateral pelan + naik-turun halus di dalam shot
+  pos[0] += Math.sin(lt * Math.PI) * (i % 2 ? -0.35 : 0.35);
+  pos[1] += Math.sin(lt * Math.PI) * 0.35;
+  pos[0] = clamp(pos[0], -3.9, 3.9); // jangan clipping dinding gang
   if (i > 0 && t - s[0] < blend) {
     const p = camShots[i - 1], k = smooth((t - s[0]) / blend);
     pos = pos.map((v, j) => lerp(p[2][j], v, k));
     look = look.map((v, j) => lerp(p[3][j], v, k));
     fov = lerp(p[4], fov, k);
   }
-  // gerakan halus di dalam shot: push-in / orbit pelan
-  const lt = (t - s[0]) / (s[1] - s[0]);
-  const ang = (lt - 0.5) * 0.07; // orbit kecil: jaga pemisahan dua mobil
-  const ca = Math.cos(ang), sa = Math.sin(ang);
-  const px = pos[0] * ca - pos[2] * sa, pz = pos[0] * sa + pos[2] * ca;
-  pos[0] = px; pos[2] = pz * (1 - 0.10 * lt);
-  pos[1] += Math.sin(lt * Math.PI) * 0.5;
   return { pos, look, fov };
 }
 
@@ -1300,7 +1304,7 @@ let __proRender = () => renderer.render(scene, camera);
         o.material = new THREE.MeshPhysicalMaterial({
           color: c.clone().multiplyScalar(1.18), map: paintPBR.map,
           roughnessMap: paintPBR.roughnessMap, roughness: 0.30, metalness: 0.55,
-          clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 1.5, flatShading: true, emissive: c.clone().multiplyScalar(0.10),
+          clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 2.1, flatShading: true, emissive: c.clone().multiplyScalar(0.10),
         });
         if (!__proStats.pbr.includes('cat mobil metal-flake')) __proStats.pbr.push('cat mobil metal-flake');
         return;
@@ -1567,24 +1571,32 @@ let __proRender = () => renderer.render(scene, camera);
       s+=(texture2D(tSrc,vUv+uDir*3.23).rgb+texture2D(tSrc,vUv-uDir*3.23).rgb)*0.070;
       gl_FragColor=vec4(s,1.0); }`, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
   const gradeMat = pass(`
-    uniform sampler2D tScene; uniform sampler2D tBloom; uniform float uTime; varying vec2 vUv;
+    uniform sampler2D tScene; uniform sampler2D tBloom; uniform float uTime; uniform float uBlur; varying vec2 vUv;
     void main(){
-      vec3 c=texture2D(tScene,vUv).rgb;
+      // motion blur radial: sampel menyebar dari pusat sebanding kecepatan,
+      // pusat (mobil) tetap tajam, tepi frame (dinding/aspal) melesat
+      vec2 dir=(vUv-vec2(0.5,0.46))*uBlur;
+      vec3 c=texture2D(tScene,vUv).rgb*0.40;
+      c+=texture2D(tScene,vUv-dir).rgb*0.20;
+      c+=texture2D(tScene,vUv-dir*2.0).rgb*0.12;
+      c+=texture2D(tScene,vUv+dir).rgb*0.18;
+      c+=texture2D(tScene,vUv+dir*2.0).rgb*0.10;
       c=mix(c,vec3(0.0),vec3(isnan(c.r),isnan(c.g),isnan(c.b)));
       c=clamp(c,vec3(0.0),vec3(6.0));
       c+=texture2D(tBloom,vUv).rgb*0.85;                       // emissive bloom
-      c=mix(c, c*c*(3.0-2.0*c), 0.18);                          // kontras lembut
+      c=mix(c, c*c*(3.0-2.0*c), 0.26);                          // kontras sinematik
+      c=max(c-vec3(0.018,0.016,0.010),0.0);                      // deep cinematic blacks
       float l=dot(c,vec3(0.2126,0.7152,0.0722));
-      c=mix(vec3(l),c,1.16);                                    // saturasi
-      c+=vec3(0.012,0.030,0.075)*(1.0-smoothstep(0.0,0.55,l));  // bayangan sejuk navy
-      c+=vec3(0.075,0.038,0.0)*smoothstep(0.55,1.15,l);         // highlight hangat lampu
+      c=mix(vec3(l),c,1.22);                                    // saturasi kaya
+      c+=vec3(0.010,0.034,0.095)*(1.0-smoothstep(0.0,0.55,l));  // bayangan cool blue/ungu
+      c+=vec3(0.095,0.045,0.0)*smoothstep(0.55,1.15,l);         // highlight warm orange
       float d=distance(vUv,vec2(0.5,0.46));
-      c*=1.0-0.34*smoothstep(0.42,0.92,d);                      // vignette
+      c*=1.0-0.40*smoothstep(0.42,0.92,d);                      // vignette
       c*=0.94;
       c=clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14),0.0,1.0); // ACES filmic
       c=pow(c,vec3(0.4545));                                     // sRGB
       gl_FragColor=vec4(c,1.0); }`,
-    { tScene: { value: null }, tBloom: { value: null }, uTime: { value: 0 } });
+    { tScene: { value: null }, tBloom: { value: null }, uTime: { value: 0 }, uBlur: { value: 0 } });
   const bloomA = new THREE.WebGLRenderTarget(W >> 1, H >> 1, { type: THREE.HalfFloatType });
   const bloomB = new THREE.WebGLRenderTarget(W >> 1, H >> 1, { type: THREE.HalfFloatType });
   function runPass(mat, target) { quadMesh.material = mat; renderer.setRenderTarget(target); renderer.render(quadScene, quadCam); }
@@ -1605,6 +1617,7 @@ let __proRender = () => renderer.render(scene, camera);
     for (const u of volUniformsList) u.uTime.value = t;
     reflUniforms.uTime.value = t;
     gradeMat.uniforms.uTime.value = t;
+    gradeMat.uniforms.uBlur.value = window.__blurK || 0;
   };
   __proRender = () => {
     renderReflection();
@@ -1626,6 +1639,19 @@ let __proRender = () => renderer.render(scene, camera);
   };
   window.__proStats = __proStats;
 }
+
+// ---------- lighting sinematik Hollywood ----------
+// Mobil selalu di sekitar origin (dunia yang bergerak), jadi rig lampu
+// relatif terhadap mobil: rim biru/ungu dari belakang-samping membentuk
+// siluet bodi, key oranye hangat dari depan-atas menonjolkan kap/atap.
+const rimBlue = new THREE.PointLight(0x4a7dff, 260, 60, 1.9);
+rimBlue.position.set(-7.5, 3.4, 9.5); scene.add(rimBlue);
+const rimPurple = new THREE.PointLight(0x8a4dff, 200, 60, 1.9);
+rimPurple.position.set(7.5, 3.0, 9.5); scene.add(rimPurple);
+const keyWarm = new THREE.PointLight(0xff9a3c, 180, 55, 1.9);
+keyWarm.position.set(0, 5.2, -10.5); scene.add(keyWarm);
+const fillCool = new THREE.PointLight(0x6fa8ff, 90, 50, 2.0);
+fillCool.position.set(0, 6.5, 2); scene.add(fillCool);
 
 // ---------- render satu frame ----------
 function setParticles(points, fn) {
@@ -1678,7 +1704,7 @@ window.renderFrame = function (t) {
   // asap ban: lahir tepat di ban belakang, memanjang ke belakang, membesar & memudar
   {
     const launch = t < 2.6 ? (1 - t / 2.6) : 0;
-    const intensity = clamp(0.42 + drift * 1.15 + launch * 0.85, 0, 1.45);
+    const intensity = clamp(0.24 + drift * 1.15 + launch * 0.6, 0, 1.1);
     smokePuffs.forEach((sp, i) => {
       const src = i % 2 ? st.red : st.blue;
       const side = (i >> 1) % 2 ? 1 : -1;
@@ -1736,11 +1762,12 @@ window.renderFrame = function (t) {
   // kamera
   const mid = { x: (st.red.x + st.blue.x) / 2, z: (st.red.z + st.blue.z) / 2 };
   const cam = cameraAt(t);
-  const shake = clamp(spd / 46, 0, 1) * 0.045;
+  const shake = clamp(spd / 46, 0, 1) * 0.05;
   camera.position.set(
-    mid.x + cam.pos[0] + Math.sin(t * 39) * shake,
-    cam.pos[1] + Math.sin(t * 47 + 2) * shake,
+    mid.x + cam.pos[0] + Math.sin(t * 39) * shake + Math.sin(t * 7.3) * shake * 0.7,
+    cam.pos[1] + Math.sin(t * 47 + 2) * shake + Math.sin(t * 5.9 + 1) * shake * 0.6,
     mid.z + cam.pos[2]);
+  window.__blurK = clamp((spd - 18) / 46, 0, 1) * 0.016; // motion blur saat ngebut
   camera.lookAt(mid.x + cam.look[0], cam.look[1], mid.z + cam.look[2]);
   camera.fov = cam.fov + clamp(spd - 40, 0, 14) * 0.55; // FOV kick saat ngebut
   camera.updateProjectionMatrix();
@@ -1772,13 +1799,13 @@ window.__debug = { scene, camera, renderer, carRed, carBlue };
         const c = m.clone();
         if (c.name === 'material') { // material bodi utama -> tint merah/biru metalik
           return new THREE.MeshPhysicalMaterial({
-            color: bodyColor, roughness: 0.30, metalness: 0.55,
-            clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 1.5,
-            emissive: new THREE.Color(bodyColor).multiplyScalar(0.10),
+            color: bodyColor, roughness: 0.20, metalness: 0.68,
+            clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 2.1,
+            emissive: new THREE.Color(bodyColor).multiplyScalar(0.05),
           });
         }
-        if (c.name === 'Light' && c.emissive) c.emissiveIntensity = 3.2;      // headlight -> bloom
-        if (c.name === 'Glass_Red' && c.emissive) { c.emissive.set(0xff1620); c.emissiveIntensity = 2.4; }
+        if (c.name === 'Light' && c.emissive) { c.emissive.set(0xfff3d8); c.emissiveIntensity = 4.6; }      // headlight tajam -> bloom
+        if (c.name === 'Glass_Red' && c.emissive) { c.emissive.set(0xff1620); c.emissiveIntensity = 3.0; }
         if ('envMapIntensity' in c) c.envMapIntensity = 1.15;
         return c;
       });
