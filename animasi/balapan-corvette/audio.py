@@ -1,4 +1,7 @@
-"""AUDIO REPLACEMENT v7 — soundtrack mesin supercar 27 detik DARI NOL.
+"""AUDIO v9 50 DETIK — soundtrack utama mobil_50s solusi Mahyuda.
+Fallback: mobil_27s (di-pad ke 50 dtk), lalu synth v7 di bawah.
+
+AUDIO REPLACEMENT v7 — soundtrack mesin supercar DARI NOL.
 
 Audio mesin lama dibuang total: tidak ada lapisan soundtrack versi
 sebelumnya di bawahnya. Soundtrack baru dibangun dari tekstur granular
@@ -21,7 +24,7 @@ rendah, gigitan 1-2 kHz terasa, sub ditekan. Peak -1 dBFS.
 """
 import glob, math, os, random, struct, subprocess, wave
 
-SR, DUR = 44100, 27.0
+SR, DUR = 44100, 50.0
 N = int(SR * DUR)
 random.seed(537640)
 
@@ -33,13 +36,14 @@ SAMPLE_STEMS = [
 AUDIO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                          '..', 'aset', 'audio')
 
-# --- v8 SOLUSI MAHYUDA (AI lain): soundtrack jadi mobil_27s ---
+# --- v9 SOLUSI MAHYUDA 50 DETIK: soundtrack jadi mobil_50s ---
 # Resintesis sinkron-fase (PSOLA siklus pembakaran V8) dari referensi
-# chrysalyn: f0 pembakaran dilacak, grain siklus asli disusun mengikuti
-# kurva RPM 27 detik, EQ LTAS dicocokkan ke referensi. File audionya
+# chrysalyn, kurva RPM 50 detik persis storyboard (startup, idle, rev
+# prep, launch, battle, challenge, photo finish, ending). File audionya
 # hidup lokal di animasi/aset/audio/ (tidak di-commit ke repo publik).
-# Bila ada, file ini soundtrack utama; bila tidak, fallback v7 di bawah.
-SOLUTION_FILES = ['mobil_27s.wav', 'mobil_27s.mp3']
+# Urutan: mobil_50s (utama) -> mobil_27s (pad 50 dtk) -> fallback v7.
+SOLUTION_FILES = ['mobil_50s.wav', 'mobil_50s.mp3',
+                  'mobil_27s.wav', 'mobil_27s.mp3']
 for _name in SOLUTION_FILES:
     _path = os.path.join(AUDIO_DIR, _name)
     if not os.path.isfile(_path):
@@ -54,11 +58,11 @@ for _name in SOLUTION_FILES:
         print(f'solusi {_name} gagal dipakai ({e}), fallback v7.')
         break
     print(f'soundtrack utama dari file lokal: {_name}')
-    print('AUDIO_VERSION v8-solusi-mahyuda')
+    print('AUDIO_VERSION v9-50detik')
     print(f'engine.wav {DUR:.3f}s dari {_name}')
     raise SystemExit(0)
-print('mobil_27s tidak ada di animasi/aset/audio/, fallback v7.')
-print('Salin mobil_27s.wav ke D:\\ANIMASI\\animasi\\aset\\audio\\')
+print('mobil_50s/mobil_27s tidak ada di animasi/aset/audio/, fallback v7.')
+print('Salin mobil_50s.wav ke D:\\ANIMASI\\animasi\\aset\\audio\\')
 
 def load_sample():
     for stem in SAMPLE_STEMS:

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../alat/vendor/GLTFLoader.js';
 
-// Opening warm-up 7 detik + balapan asli 20 detik = total 27 detik.
-// Deterministik: renderFrame(t) murni fungsi waktu. Balapan asli utuh
-// digeser +OPEN detik; opening hanya kamera orbit + vibrasi rev.
-const W = 1280, H = 720, OPEN = 7, DUR = OPEN + 20;
+// Versi 50 detik: intro 0-7 + engine prep 7-14 (mobil diam, rev) +
+// balapan 14-50 (launch, battle, challenge, photo finish ~44,5, ending).
+// Fokus mobil 85%, driver 15% (satu shot windshield 12-14, satu reaksi
+// singkat 33,5-36). Deterministik: renderFrame(t) murni fungsi waktu.
+const W = 1280, H = 720, OPEN = 14, DUR = 50;
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(W, H);
 renderer.setPixelRatio(1);
@@ -932,72 +933,79 @@ const speedLines = new THREE.Group(); scene.add(speedLines);
 function distance(t) {
   // integral kecepatan: v naik 0->46 m/s dalam 3.5 dtk, lalu konstan + surge akhir
   if (t < 3.5) { const k = t / 3.5; return 46 * 3.5 * (k * k * k - 0.5 * k * k * k * k); }
-  return 46 * 3.5 * 0.5 + 46 * (t - 3.5) + 10 * Math.pow(seg(t, 16.5, 19.5), 2) * 3;
+  return 46 * 3.5 * 0.5 + 46 * (t - 3.5) + 10 * Math.pow(seg(t, 26.0, 29.5), 2) * 3;
 }
 function speedAt(t) { const e = 0.01; return (distance(t + e) - distance(t - e)) / (2 * e); }
-// Slow-motion selektif sangat halus pada surge akhir (t abs 22,8-25,4):
-// dunia tertahan maks ~2,2 m lalu mengejar lagi; durasi total tetap 27 dtk
-// dan sinkron gear shift 13,7/16,3 tidak tersentuh. Rev opening diberi
-// slow-mo lewat push-in kamera yang melambat (spline), bukan time-warp.
+// Slow-motion singkat photo finish (t abs 43,6-46,4): dunia tertahan
+// maks ~3,2 m lalu mengejar lagi; durasi total tetap 50 dtk.
 function distAt(rt, tAbs) {
-  const u = clamp((tAbs - 22.8) / 2.6, 0, 1);
+  const u = clamp((tAbs - 43.6) / 2.8, 0, 1);
   const bump = Math.sin(u * Math.PI) ** 2;
-  return distance(rt) - 2.2 * bump;
+  return distance(rt) - 3.2 * bump;
 }
 
-// posisi relatif tiap mobil: z negatif = di depan
+// posisi relatif tiap mobil: z negatif = di depan. t = waktu absolut.
+// Jalan LURUS di lane masing-masing (x=+-2,15, celah bodi ~2 m, siluet
+// tidak menyatu). Keunggulan hanya lewat stagger z kecil yang berubah
+// halus: merah unggul awal -> sejajar saat battle -> biru unggul tipis
+// di final challenge -> photo finish biru menang margin ~0,35 m.
 function carState(t) {
-  // Jalan LURUS sejajar (permintaan Mahyuda): tiap mobil tetap di jalurnya,
-  // tanpa drift, tanpa menyalip, tanpa pindah jalur — siluet tidak menyatu.
-  // Jalur x=±2.15: pusat mobil terpisah 4.3 m, celah antar bodi ~2 m,
-  // spion terluar ±3.32 (dinding gang di ±4.75, aman).
-  // Stagger z konstan kecil (merah 1.1 m di depan) agar dari kamera depan/
-  // belakang kedua mobil terbaca diagonal terpisah, bukan tertumpuk.
-  const red = { x: -2.15, z: -0.55, yaw: 0 };
-  const blue = { x: 2.15, z: 0.55, yaw: 0 };
-  return { red, blue };
+  const eq = seg(t, 21, 31);          // battle: stagger menyempit
+  const gain = seg(t, 31, 41);        // challenge: biru mengambil keunggulan
+  const settle = seg(t, 41, 44.5);    // photo finish: margin mengecil lagi
+  let redZ = lerp(-0.55, -0.15, eq);
+  let blueZ = lerp(0.55, 0.15, eq);
+  redZ = lerp(redZ, -0.05, gain);
+  blueZ = lerp(blueZ, -0.80, gain);
+  redZ = lerp(redZ, -0.15, settle);
+  blueZ = lerp(blueZ, -0.50, settle); // biru menang ~0,35 m di garis
+  return { red: { x: -2.15, z: redZ, yaw: 0 }, blue: { x: 2.15, z: blueZ, yaw: 0 } };
 }
 
-// ---------- kamera sinematik: SATU spline kontinu 0-27 dtk ----------
+// ---------- kamera sinematik: SATU spline kontinu 0-50 dtk ----------
 // Permintaan Mahyuda: transisi jangan abrupt. Tidak ada cut sama sekali:
 // posisi + look diinterpolasi Catmull-Rom non-uniform (Barry-Goldman)
-// melewati semua keyframe, jadi kecepatan & arah kamera kontinu di tiap
-// key (akselerasi natural, tanpa lompatan/zoom acak). Tiap "shot" adalah
-// segmen 3-5 dtk dari spline yang sama:
-//   0.0- 5.7 opening orbit -> A front windshield approach (driver+setir)
-//   5.7-10.1 pull-out ke samping -> E acceleration reaction saat launch
-//  10.1-12.9 B driver close-up jendela samping (ekspresi fokus)
-//  12.9-16.9 C cockpit interior + F gear shift 13,7 & 16,3 (tangan kanan)
-//  16.9-23.1 keluar lewat windshield -> D side window tracking mobil biru
-//  23.1-27.0 rear chase naik -> aerial finish
-// Kamera di dalam gang (|x|<=3,9) kecuali interior di dalam mobil merah;
-// jalur masuk interior lewat jendela samping belakang (di belakang kepala
-// driver) dan keluar lewat tengah windshield, tanpa clipping pilar/dinding.
-// [t, pos, look, fov]  (koordinat dunia; mobil merah x=-2,15 z=-0,55,
-// biru x=+2,15 z=+0,55; kepala driver merah ~(-2,53,1,02,-0,21),
-// biru ~(1,77,1,02,0,89))
+// melewati semua keyframe. Fokus mobil 85%, driver 15%:
+//   0-7 intro wide+low approach, 7-14 engine prep + 1 shot driver,
+//   14-21 launch, 21-31 battle, 31-41 challenge + reaksi driver singkat,
+//   41-47 photo finish slow-mo, 47-50 ending rear 3/4 pull-back.
+// Kamera di dalam gang (|x|<=3,9). [t, pos, look, fov] koordinat dunia;
+// mobil merah x=-2,15, biru x=+2,15, kepala driver merah ~(-2,53,1,02).
 const camKeys = [
-  [0.0,  [-0.70, 0.55, -8.80], [0.00, 0.68, -0.30], 56],  // opening low front, dua mobil
-  [1.5,  [-3.45, 0.72, -5.70], [-2.10, 0.72, -0.90], 54],  // orbit ke depan-samping merah
-  [2.9,  [-3.20, 1.15, -3.60], [-2.53, 0.98, -0.25], 50],  // A: approach windshield
-  [4.3,  [-2.70, 1.26, -2.95], [-2.53, 0.99, -0.22], 47],  // A: push-in driver di balik setir
-  [5.7,  [-2.62, 1.22, -2.55], [-2.53, 0.99, -0.20], 46],  // A: terdekat, rev puncak
-  [6.9,  [-3.82, 1.35, -1.90], [-2.20, 0.85, -0.50], 52],  // pull-out ke koridor kiri, siap launch
-  [8.5,  [-3.86, 1.42,  0.90], [-0.85, 0.80,  0.00], 55],  // E: side tracking reaksi akselerasi
-  [10.1, [-3.82, 1.12, -0.55], [-2.53, 1.00, -0.20], 40],  // B: push ke jendela samping merah
-  [11.7, [-3.80, 1.08, -0.05], [-2.53, 0.99, -0.18], 39],  // B: tracking pelan, ekspresi fokus
-  [12.9, [-3.05, 1.22,  0.18], [-2.45, 0.92, -0.25], 48],  // masuk lewat jendela belakang driver
-  [14.0, [-2.06, 1.26,  0.10], [-2.48, 0.82, -0.45], 56],  // C: interior, setir+tuas (shift 13,7)
-  [15.5, [-2.08, 1.27, -0.02], [-2.48, 0.82, -0.45], 56],  // C: drift pelan di kokpit
-  [16.9, [-2.12, 1.24, -0.30], [-2.48, 0.80, -0.45], 54],  // C/F: shift 16,3, mulai keluar
-  [18.0, [-2.16, 1.14, -1.25], [-1.60, 0.85, -0.60], 52],  // keluar lewat tengah windshield
-  [19.2, [-1.15, 1.28, -4.30], [0.55, 0.78,  0.35], 54],  // front tracking menuju mobil biru
-  [20.5, [0.18, 1.12, -1.35],  [1.77, 0.98,  0.90], 46],  // D: approach jendela samping biru
-  [21.9, [0.15, 1.18,  1.55],  [1.77, 0.99,  0.92], 42],  // D: side window tracking driver biru
-  [23.1, [0.90, 1.60,  4.00],  [1.00, 0.80,  0.40], 52],  // pull ke belakang-samping
-  [24.4, [2.20, 2.70,  7.40],  [0.00, 0.60, -1.60], 55],  // rear chase naik
-  [25.7, [0.50, 6.20,  8.40],  [0.00, 0.00, -3.20], 56],  // aerial menuju finish
-  [27.0, [-1.80, 8.20, 10.80], [0.00, 0.00, -3.80], 57],  // aerial pull-back finish
+  // 0-7 INTRO: wide establishing -> low-angle approach -> front 3/4
+  [0.0,  [0.00, 3.40, -14.5], [0.00, 0.70, 0.00], 55],  // wide establishing gang + dua mobil
+  [2.5,  [-1.30, 0.55, -10.6], [0.00, 0.60, -0.50], 57], // low-angle approach dekat aspal
+  [5.0,  [-3.70, 0.70, -6.40], [-1.60, 0.60, -0.80], 54], // front 3/4 merah, headlight+refleksi
+  [7.0,  [-3.95, 0.60, -1.60], [-2.15, 0.55, -0.55], 52], // low side merah: roda+bodi
+  // 7-14 ENGINE PREP: exhaust/roda/detail + SATU shot driver windshield
+  [9.0,  [-3.00, 0.45, 3.80], [-2.15, 0.40, 1.60], 50],  // close-up exhaust merah, rev
+  [10.0, [-1.20, 0.60, 6.20], [-0.40, 0.45, 1.60], 54],  // kedua exhaust, rev naik, mulai orbit
+  [12.4, [-2.80, 1.28, -3.30], [-2.53, 0.99, -0.22], 47], // driver shot: approach windshield
+  [13.6, [-2.68, 1.24, -2.72], [-2.53, 0.99, -0.20], 46], // driver di balik setir, final rev
+  // 14-21 LAUNCH: low road tracking, side, rear chase
+  [14.6, [-3.55, 1.15, -3.60], [-0.40, 0.70, 0.00], 55], // pull ke koridor kiri, launch
+  [16.2, [-3.88, 0.52, 3.10], [0.10, 0.55, -1.60], 58],  // low road-level tracking belakang-samping
+  [18.2, [-3.90, 1.15, 0.60], [0.00, 0.70, -0.20], 55],  // side tracking dua mobil
+  [20.2, [1.70, 1.85, 8.40], [0.00, 0.60, -3.00], 57],   // rear chase akselerasi+exhaust
+  [21.4, [3.90, 2.05, 0.20], [0.00, 0.65, -0.60], 55],   // jembatan side-high ke battle
+  // 21-31 HIGH-SPEED BATTLE: wide, side, front, rear 3/4, overhead singkat
+  [22.8, [3.30, 2.30, -7.60], [0.00, 0.70, 1.00], 55],   // wide front battle
+  [25.2, [3.65, 1.15, -6.20], [0.60, 0.65, 0.20], 54],   // front-side tracking kanan (biru)
+  [27.6, [3.92, 1.05, 0.60], [0.30, 0.65, -0.40], 54],   // side tracking kanan battle
+  [29.6, [3.25, 1.85, 7.90], [0.00, 0.60, -1.50], 56],   // rear 3/4 battle
+  // 31-41 FINAL CHALLENGE: biru unggul tipis + reaksi driver singkat
+  [32.0, [-3.90, 0.75, 2.60], [-0.20, 0.60, -1.20], 55], // low side belakang, biru mulai unggul
+  [34.0, [0.10, 1.18, -0.60], [1.77, 0.99, 0.05], 45],   // reaksi driver biru: approach
+  [35.6, [0.20, 1.28, 0.95], [1.77, 0.97, 0.02], 43],    // reaksi driver + gear shift 35,0
+  [37.2, [-2.70, 1.70, -8.80], [0.00, 0.70, 0.50], 55],  // pull-out wide front, balik aksi
+  [39.4, [3.92, 0.85, -0.20], [0.30, 0.65, -0.40], 54],  // side tracking kanan tegang
+  // 41-47 PHOTO FINISH: wide tracking -> side garis finish slow-mo
+  [41.8, [-3.55, 1.80, -7.80], [0.00, 0.70, -0.50], 56], // wide tracking menuju finish
+  [44.0, [-3.92, 1.65, -4.60], [0.10, 0.60, -2.70], 54], // side photo finish, garis terlihat
+  [45.8, [-3.90, 1.35, 0.60], [0.00, 0.65, -0.60], 54],  // side follow sesudah garis
+  // 47-50 ENDING: rear 3/4 pull-back mobil menjauh
+  [47.6, [2.85, 1.95, 7.80], [0.00, 0.60, -1.80], 55],   // rear 3/4 ending
+  [50.0, [1.60, 3.60, 14.0], [0.00, 0.60, -4.50], 56],   // pull-back dramatis, mobil menjauh
 ];
 // Catmull-Rom non-uniform (Barry-Goldman) untuk vektor 3D / skalar.
 function crVec(p0, p1, p2, p3, t0, t1, t2, t3, t) {
@@ -1029,14 +1037,16 @@ function cinematicCameraAt(t) {
 }
 window.__cameraAt = cinematicCameraAt; // untuk QC kontinuitas kamera
 
-// Level rev opening 0..1 sinkron audio.py: diam -> ignition 2,6 ->
-// idle -> blip makin agresif -> final rev 5,8-6,8 -> launch.
+// Level rev 0..1 sinkron audio mobil_50s: startup 0-4 (keras), idle
+// 4-8 lebih pelan, rev prep 8-14 makin agresif, final rev sebelum launch.
 function revLevel(t) {
-  if (t < 2.6) return 0;
-  if (t < 3.4) return 0.35 + 0.3 * Math.exp(-(t - 2.6) * 3);  // catch+flare->idle
-  let r = 0.30;                                                // idle dalam
-  for (const [c, amp, w] of [[3.9, 0.45, 0.16], [4.5, 0.62, 0.18],
-                             [5.1, 0.80, 0.20], [6.1, 1.0, 0.42]])
+  if (t >= OPEN) return 0;
+  if (t < 0.6) return 0.55 + 0.45 * (t / 0.6);              // crank + flare startup
+  if (t < 4.0) return 0.62 - 0.25 * seg(t, 0.6, 4.0);       // turun ke idle
+  if (t < 8.0) return 0.34 + 0.05 * Math.sin(t * 7.0);      // idle dalam
+  let r = 0.36;
+  for (const [c, amp, w] of [[8.8, 0.50, 0.30], [10.2, 0.66, 0.34],
+                             [11.6, 0.82, 0.38], [13.1, 1.0, 0.55]])
     r += amp * Math.exp(-(((t - c) / w) ** 2));
   return Math.min(r, 1.15);
 }
@@ -1949,10 +1959,10 @@ buildDriver(carRed, 0xc22430, 0);
 buildDriver(carBlue, 0x2456c8, 2.1);
 
 // Seberapa jauh tangan kanan ke tuas (0=setir, 1=tuas) + tarikan tuas.
-// Shift pada t=13,7 & 16,3 (audio): meraih ~0,33 dtk, menarik, kembali.
+// Shift pada t=24,5 & 35,0 (35,0 terlihat di shot reaksi driver).
 function gearShiftAt(t) {
   let reach = 0, pull = 0;
-  for (const c of [13.7, 16.3]) {
+  for (const c of [24.5, 35.0]) {
     reach = Math.max(reach, seg(t, c - 0.33, c + 0.02) * (1 - seg(t, c + 0.30, c + 0.68)));
     pull = Math.max(pull, seg(t, c + 0.02, c + 0.20) * (1 - seg(t, c + 0.34, c + 0.70)));
   }
@@ -1965,7 +1975,8 @@ function updateDriver(car, t, rt, rev) {
   // reaksi akselerasi: terdorong ke belakang saat launch (rt~0) & surge
   // akhir (rt 16,5-19,5), plus getaran rev opening yang sangat halus
   const launchPress = t >= OPEN ? Math.exp(-rt * 1.15) * seg(rt, 0, 0.28) : 0;
-  const surgePress = seg(rt, 16.4, 17.4) * (1 - seg(rt, 19.0, 19.9)) * 0.55;
+  const surgePress = seg(rt, 17.0, 18.0) * (1 - seg(rt, 20.0, 21.0)) * 0.55
+    + seg(rt, 29.5, 30.3) * (1 - seg(rt, 31.5, 32.5)) * 0.5; // surge finish
   const press = clamp(launchPress + surgePress, 0, 1);
   const breathe = Math.sin(t * 1.7 + ph) * 0.004;
   const vib = rev * 0.0035 * Math.sin(t * 61 + ph * 7);
@@ -2034,9 +2045,9 @@ function setParticles(points, fn) {
 }
 window.renderFrame = function (t) {
   t = clamp(t, 0, DUR - 0.001);
-  const rt = clamp(t - OPEN, 0, 19.999);   // waktu balapan asli
+  const rt = clamp(t - OPEN, 0, 35.999);   // waktu balapan (14-50 dtk)
   const dist = distAt(rt, t), spd = t < OPEN ? 0 : speedAt(rt);
-  const st = carState(rt);
+  const st = carState(t);
   const rev = revLevel(t);                 // vibrasi warm-up sinkron audio
   const cars = [[carRed, st.red], [carBlue, st.blue]];
 
@@ -2055,7 +2066,7 @@ window.renderFrame = function (t) {
     for (const f of car.userData.flames) { f.scale.set(1, Math.max(flameK, 0.001), 1); f.visible = flameK > 0.05; }
   }
 
-  // driver kedua mobil: reaksi akselerasi, setir, gear shift 13,7/16,3
+  // driver kedua mobil: reaksi akselerasi, setir, gear shift 24,5/35,0
   updateDriver(carRed, t, rt, rev);
   updateDriver(carBlue, t, rt, rev);
 
@@ -2065,8 +2076,9 @@ window.renderFrame = function (t) {
     z = ((z - 30) % ROAD_LEN + ROAD_LEN) % ROAD_LEN - ROAD_LEN + 30;
     m.obj.position.z = z;
   }
-  // gerbang finish: mobil melewatinya di t≈19.2
-  finish.position.z = dist - distAt(19.2, OPEN + 19.2); // rt // negatif = di depan, 0 saat mobil melewati garis
+  // gerbang + garis finish: hidung biru (pemenang) menyentuh garis di
+  // t=44,5 (rt=30,5); garis di z=-2,92 saat itu (hidung biru z=-0,50-2,42)
+  finish.position.z = dist - distAt(30.5, 44.5) - 2.92;
   finish.visible = finish.position.z > -260 && finish.position.z < 40;
 
   // percikan dari ban saat drift / dekat pembatas
@@ -2120,11 +2132,11 @@ window.renderFrame = function (t) {
     });
   }
   // confetti finish
-  const confK = seg(rt, 19.15, 19.5);
+  const confK = seg(rt, 30.45, 30.85);
   confetti.visible = confK > 0;
   if (confetti.visible) setParticles(confetti, arr => {
     const r = rng(3000);
-    const ft = rt - 19.15;
+    const ft = rt - 30.45;
     for (let i = 0; i < arr.length / 3; i++) {
       arr[i * 3] = (r() - 0.5) * 8.6;
       arr[i * 3 + 1] = 8.5 - ft * (2.2 + r() * 2.4) + Math.sin(t * 6 + i) * 0.2;
@@ -2140,10 +2152,11 @@ window.renderFrame = function (t) {
   });
   speedLines.children.forEach(l => l.material.opacity = clamp((spd - 24) / 40, 0, 0.55));
 
-  // kamera: satu spline kontinu 0-27 dtk (tanpa cut/lompatan)
+  // kamera: satu spline kontinu 0-50 dtk (tanpa cut/lompatan)
   const cam = cinematicCameraAt(t);
-  // redam shake/FOV-kick/motion-blur selama shot interior (12,5-18,2)
-  const interiorK = seg(t, 12.5, 13.3) * (1 - seg(t, 17.4, 18.2));
+  // redam shake/FOV-kick/motion-blur selama shot driver (12-14 & 33,5-36,5)
+  const interiorK = Math.max(seg(t, 11.8, 12.6) * (1 - seg(t, 13.6, 14.4)),
+                             seg(t, 33.4, 34.2) * (1 - seg(t, 35.9, 36.7)));
   const shake = clamp(spd / 46, 0, 1) * 0.007 * (1 - interiorK * 0.75); // sangat halus
   camera.position.set(
     cam.pos[0] + Math.sin(t * 39) * shake + Math.sin(t * 7.3) * shake * 0.7,
