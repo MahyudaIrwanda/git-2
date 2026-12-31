@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../alat/vendor/GLTFLoader.js';
 
-// Balapan 2 mobil 20 detik, deterministik: renderFrame(t) murni fungsi waktu.
-const W = 1280, H = 720, DUR = 20;
+// Opening warm-up 7 detik + balapan asli 20 detik = total 27 detik.
+// Deterministik: renderFrame(t) murni fungsi waktu. Balapan asli utuh
+// digeser +OPEN detik; opening hanya kamera orbit + vibrasi rev.
+const W = 1280, H = 720, OPEN = 7, DUR = OPEN + 20;
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(W, H);
 renderer.setPixelRatio(1);
@@ -986,6 +988,46 @@ function cameraAt(t) {
   return { pos, look, fov };
 }
 
+// ---------- opening pre-race warm-up (0-7 dtk) ----------
+// Orbit kontinu mengelilingi kedua mobil: extreme low front -> samping
+// -> close-up exhaust (ignition 2,6 dtk) -> revs -> headlight -> wide
+// front siap start, lalu crane arc mulus ke rear chase balapan.
+// [t, pos, look, fov]
+const openKeys = [
+  [0.0, [-3.4, 0.32, -6.4], [-2.15, 0.42, -2.7], 55],  // extreme low front merah
+  [1.2, [-4.0, 0.55, -4.8], [-2.5, 0.45, -2.4], 52],   // headlight + roda depan
+  [2.2, [-4.0, 0.75, 0.8], [-2.15, 0.55, -0.4], 54],   // low side, refleksi bodi
+  [3.2, [-3.2, 0.42, 4.6], [-2.15, 0.38, 1.9], 50],    // close-up exhaust: ignition+idle
+  [4.2, [0.2, 0.50, 6.2], [0, 0.42, 2.2], 54],         // kedua exhaust, revs naik
+  [5.0, [4.0, 0.80, 4.8], [2.3, 0.50, 0.8], 52],       // low side biru, roda+bodi
+  [5.8, [3.6, 0.40, -3.8], [2.15, 0.45, -1.8], 52],    // low front biru, final rev
+  [6.6, [1.6, 1.25, -9.8], [0, 0.65, 0], 58],          // wide front siap start
+  [7.0, [0.6, 2.6, -10.5], [0, 0.6, 0], 60],           // crane naik, launch
+];
+function openingCameraAt(t) {
+  let i = openKeys.findIndex(k => t < k[0]);
+  if (i < 0) i = openKeys.length - 1;
+  if (i === 0) { const k = openKeys[0]; return { pos: k[1].slice(), look: k[2].slice(), fov: k[3] }; }
+  const a = openKeys[i - 1], b = openKeys[i];
+  const k = smooth((t - a[0]) / (b[0] - a[0]));   // ease in-out, tanpa lompatan
+  return {
+    pos: a[1].map((v, j) => lerp(v, b[1][j], k)),
+    look: a[2].map((v, j) => lerp(v, b[2][j], k)),
+    fov: lerp(a[3], b[3], k),
+  };
+}
+// Level rev opening 0..1 sinkron audio.py: diam -> ignition 2,6 ->
+// idle -> blip makin agresif -> final rev 5,8-6,8 -> launch.
+function revLevel(t) {
+  if (t < 2.6) return 0;
+  if (t < 3.4) return 0.35 + 0.3 * Math.exp(-(t - 2.6) * 3);  // catch+flare->idle
+  let r = 0.30;                                                // idle dalam
+  for (const [c, amp, w] of [[3.9, 0.45, 0.16], [4.5, 0.62, 0.18],
+                             [5.1, 0.80, 0.20], [6.1, 1.0, 0.42]])
+    r += amp * Math.exp(-(((t - c) / w) ** 2));
+  return Math.min(r, 1.15);
+}
+
 // ---------- GAYA KENTONGAN: cel-shaded + outline tinta, gang kampung malam ----------
 // Referensi: Kentongan Bunyi Sendiri — navy malam, kayu/genteng oranye hangat,
 // dinding hijau-cokelat, warna flat, outline tinta #241726, kolam cahaya lampu hangat.
@@ -1659,15 +1701,19 @@ function setParticles(points, fn) {
   fn(arr);
   points.geometry.attributes.position.needsUpdate = true;
 }
-window.renderFrame = function (t, fps = 30) {
+window.renderFrame = function (t) {
   t = clamp(t, 0, DUR - 0.001);
-  const dist = distance(t), spd = speedAt(t);
-  const st = carState(t);
+  const rt = clamp(t - OPEN, 0, 19.999);   // waktu balapan asli
+  const dist = distance(rt), spd = t < OPEN ? 0 : speedAt(rt);
+  const st = carState(rt);
+  const rev = revLevel(t);                 // vibrasi warm-up sinkron audio
   const cars = [[carRed, st.red], [carBlue, st.blue]];
 
   for (const [car, s] of cars) {
-    car.position.set(s.x, 0.02 * Math.sin(t * 31 + s.x * 5) * clamp(spd / 46, 0, 1), s.z);
-    car.rotation.set(0.012 * Math.sin(t * 23 + s.x), s.yaw, 0.03 * Math.sin(t * 17 + s.z) - s.yaw * 0.35);
+    car.position.set(s.x, 0.02 * Math.sin(t * 31 + s.x * 5) * clamp(spd / 46, 0, 1)
+      + 0.006 * rev * Math.sin(t * 83 + s.x * 7), s.z);
+    car.rotation.set(0.012 * Math.sin(t * 23 + s.x) + 0.004 * rev * Math.sin(t * 71 + s.x), s.yaw,
+      0.03 * Math.sin(t * 17 + s.z) - s.yaw * 0.35 + 0.003 * rev * Math.sin(t * 97 + s.z));
     const spin = dist / 0.39;
     // roda GLB: node DEF-Wheel berputar mengelilingi sumbu X ruang model
     // (depan model +Z sebelum dibalik wrapper, jadi tanda + agar menggelinding maju)
@@ -1685,7 +1731,7 @@ window.renderFrame = function (t, fps = 30) {
     m.obj.position.z = z;
   }
   // gerbang finish: mobil melewatinya di t≈19.2
-  finish.position.z = dist - distance(19.2); // negatif = di depan, 0 saat mobil melewati garis
+  finish.position.z = dist - distance(19.2); // rt // negatif = di depan, 0 saat mobil melewati garis
   finish.visible = finish.position.z > -260 && finish.position.z < 40;
 
   // percikan dari ban saat drift / dekat pembatas
@@ -1703,8 +1749,8 @@ window.renderFrame = function (t, fps = 30) {
   sparks.material.opacity = clamp(drift * 1.1 - 0.12, 0, 0.75);
   // asap ban: lahir tepat di ban belakang, memanjang ke belakang, membesar & memudar
   {
-    const launch = t < 2.6 ? (1 - t / 2.6) : 0;
-    const intensity = clamp(0.24 + drift * 1.15 + launch * 0.6, 0, 1.1);
+    const launch = rt < 2.6 && t >= OPEN ? (1 - rt / 2.6) : 0;
+    const intensity = clamp((t < OPEN ? rev * 0.55 : 0.24) + drift * 1.15 + launch * 0.6, 0, 1.1);
     smokePuffs.forEach((sp, i) => {
       const src = i % 2 ? st.red : st.blue;
       const side = (i >> 1) % 2 ? 1 : -1;
@@ -1739,11 +1785,11 @@ window.renderFrame = function (t, fps = 30) {
     });
   }
   // confetti finish
-  const confK = seg(t, 19.15, 19.5);
+  const confK = seg(rt, 19.15, 19.5);
   confetti.visible = confK > 0;
   if (confetti.visible) setParticles(confetti, arr => {
     const r = rng(3000);
-    const ft = t - 19.15;
+    const ft = rt - 19.15;
     for (let i = 0; i < arr.length / 3; i++) {
       arr[i * 3] = (r() - 0.5) * 8.6;
       arr[i * 3 + 1] = 8.5 - ft * (2.2 + r() * 2.4) + Math.sin(t * 6 + i) * 0.2;
@@ -1761,13 +1807,29 @@ window.renderFrame = function (t, fps = 30) {
 
   // kamera
   const mid = { x: (st.red.x + st.blue.x) / 2, z: (st.red.z + st.blue.z) / 2 };
-  const cam = cameraAt(t);
-  const shake = clamp(spd / 46, 0, 1) * 0.05 * Math.sqrt(30 / fps); // 60fps lebih halus
+  let cam;
+  if (t < OPEN) {
+    cam = openingCameraAt(t);
+  } else if (t < OPEN + 0.8) {
+    // crane arc seamless: wide front opening -> rear chase balapan,
+    // kamera melengkung naik melewati atas mobil, tanpa clipping/lompatan
+    const k = smooth((t - OPEN) / 0.8);
+    const a = openingCameraAt(OPEN), b = cameraAt(rt);
+    const arc = Math.sin(k * Math.PI) * 3.8;
+    cam = {
+      pos: a.pos.map((v, j) => lerp(v, b.pos[j], k) + (j === 1 ? arc : 0)),
+      look: a.look.map((v, j) => lerp(v, b.look[j], k)),
+      fov: lerp(a.fov, b.fov, k),
+    };
+  } else {
+    cam = cameraAt(rt);
+  }
+  const shake = clamp(spd / 46, 0, 1) * 0.05;
   camera.position.set(
     mid.x + cam.pos[0] + Math.sin(t * 39) * shake + Math.sin(t * 7.3) * shake * 0.7,
     cam.pos[1] + Math.sin(t * 47 + 2) * shake + Math.sin(t * 5.9 + 1) * shake * 0.6,
     mid.z + cam.pos[2]);
-  window.__blurK = clamp((spd - 18) / 46, 0, 1) * 0.016 * (30 / fps); // blur per frame: 60fps separuhnya
+  window.__blurK = clamp((spd - 18) / 46, 0, 1) * 0.016 * (window.__fpsK || 1); // motion blur saat ngebut
   camera.lookAt(mid.x + cam.look[0], cam.look[1], mid.z + cam.look[2]);
   camera.fov = cam.fov + clamp(spd - 40, 0, 14) * 0.55; // FOV kick saat ngebut
   camera.updateProjectionMatrix();

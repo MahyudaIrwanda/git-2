@@ -1,4 +1,5 @@
-"""Soundtrack mesin supercar ORIGINAL kontinu 20 detik, tanpa narasi.
+"""Soundtrack mesin supercar ORIGINAL kontinu 27 detik, tanpa narasi.
+Opening warm-up 7 detik + balapan asli 20 detik.
 
 Terinspirasi karakter agresif/dalam/powerful referensi Pixabay
 "aggressive supercar engine throttle revs" (376881), tapi BUKAN loop
@@ -7,16 +8,17 @@ kecepatan scene.js (distance(): 0->46 m/s dalam 3,5 dtk, konstan,
 surge 16,5-19,5) dan shot kameranya.
 
 Struktur:
-  0,00-0,40  ignition: starter motor + crank sputter, mesin menyala
-  0,40-0,80  flare lalu idle dalam lopey (~920 rpm)
-  0,80-1,60  throttle revving bertahap: 3 blip makin tinggi
-  1,60-3,50  launch + akselerasi agresif, RPM naik, gear shift punchy
-  3,50-16,5  roar kecepatan tinggi, shift, flyby Doppler di pergantian
-             shot (5,4 front tracking, 12,2 close-up), aerial 10,2-12,2
-             terdengar jauh/teredam
- 16,5-18,7   surge sprint akhir, RPM puncak
- 18,7-20,0   lepas gas, downshift blip, exhaust pops/crackles,
-             deselerasi natural turun ke idle rumble, fade out
+  0,00-2,60  intro orbit: atmosfer malam gelap, mesin mati
+  2,60-3,00  ignition: starter + crank sputter, mesin menyala (exhaust CU)
+  3,00-3,60  flare lalu idle dalam lopey agresif (~920 rpm)
+  3,60-5,60  warm-up throttle revs makin agresif (blip 3,9/4,5/5,1)
+  5,60-7,00  final rev powerful -> launch masuk balapan asli
+  7,00-10,5  akselerasi agresif, RPM naik, gear shift punchy
+ 10,5-23,5   roar kecepatan tinggi, flyby Doppler (12,4/19,2),
+             aerial 17,2-19,2 terdengar jauh/teredam
+ 23,5-25,7   surge sprint akhir, RPM puncak
+ 25,7-27,0   lepas gas, downshift blip, pops/crackles, deselerasi
+             natural turun ke idle rumble, fade out
 
 Sintesis per mobil (merah kiri, biru kanan, detune halus): frekuensi
 tembak V8 (rpm/60*4) + pulsa firing + sub + harmonik ganjil + growl
@@ -28,7 +30,8 @@ bila tidak ada, soundtrack tetap jalan penuh sintetis. Soft-clip tanh
 """
 import glob, math, os, random, struct, subprocess, wave
 
-SR, DUR = 44100, 20.0
+SR, DUR = 44100, 27.0
+OPEN = 7.0  # opening warm-up; balapan asli mulai di detik 7
 N = int(SR * DUR)
 random.seed(376881)
 
@@ -66,7 +69,10 @@ def load_sample():
     return None, None
 
 def speed(t):
-    """Turunan distance() scene.js, m/s."""
+    """Turunan distance() scene.js, m/s. Opening: mobil diam."""
+    t = t - OPEN
+    if t < 0:
+        return 0.0
     if t < 3.5:
         k = t / 3.5
         return 46 * (3 * k * k - 2 * k * k * k)
@@ -89,43 +95,54 @@ SHIFT_TIMES = []
 _prev_g = None
 for _n in range(0, N, 64):
     _, _g = gear_rpm(speed(_n / SR))
-    if _prev_g is not None and _g != _prev_g and 1.6 < _n / SR < 18.7:
+    if _prev_g is not None and _g != _prev_g and OPEN < _n / SR < OPEN + 18.7:
         SHIFT_TIMES.append(_n / SR)
     _prev_g = _g
-DOWNSHIFTS = [18.85, 19.35]
-FLYBY = [5.4, 12.2, 17.2]          # pergantian shot flyby kamera
+DOWNSHIFTS = [OPEN + 18.85, OPEN + 19.35]
+FLYBY = [OPEN + 5.4, OPEN + 12.2, OPEN + 17.2]          # pergantian shot flyby kamera
 # gain + keteredaman per shot kamera scene.js (aerial = jauh/teredam)
-SHOTS = [(0.0, 1.00, 1.0), (2.8, 0.96, 1.0), (5.4, 1.06, 1.0),
-         (8.0, 0.96, 1.0), (10.2, 0.58, 0.35), (12.2, 1.16, 1.0),
-         (14.6, 1.06, 1.0), (17.2, 1.02, 1.0)]
+SHOTS = [(0.0, 0.85, 1.0), (2.6, 1.12, 1.0), (4.2, 1.08, 1.0),
+         (5.8, 1.10, 1.0), (OPEN + 0.0, 1.00, 1.0), (OPEN + 2.8, 0.96, 1.0),
+         (OPEN + 5.4, 1.06, 1.0), (OPEN + 8.0, 0.96, 1.0),
+         (OPEN + 10.2, 0.58, 0.35), (OPEN + 12.2, 1.16, 1.0),
+         (OPEN + 14.6, 1.06, 1.0), (OPEN + 17.2, 1.02, 1.0)]
 
 def smooth(a, b, t):
     k = min(max((t - a) / (b - a), 0.0), 1.0)
     return k * k * (3 - 2 * k)
 
 def rpm_load(t):
-    """(rpm, throttle 0..1) urutan penuh soundtrack."""
-    v = speed(t)
-    if t < 0.40:   # crank: putaran starter tidak rata, belum menyala
-        return 240 + 90 * math.sin(t * 47) + 60 * math.sin(t * 13), 0.12
-    if t < 0.80:   # catch + flare, turun ke idle
-        k = (t - 0.40) / 0.40
-        return 920 + 2100 * math.exp(-k * 4.5) * (1 - k * 0.4), 0.55 - 0.35 * k
-    if t < 1.60:   # idle lopey + 3 rev blip bertahap
+    """(rpm, throttle 0..1) urutan penuh: opening warm-up + balapan."""
+    if t < 2.60:   # intro orbit, mesin mati: atmosfer saja
+        return 0.0, 0.0
+    if t < 3.00:   # ignition: crank sputter lalu menyala
+        k = (t - 2.60) / 0.40
+        return 240 + 90 * math.sin(t * 47) + 2600 * k * k, 0.15 + 0.5 * k
+    if t < 3.60:   # flare turun ke idle dalam lopey
+        k = (t - 3.00) / 0.60
+        return 920 + 1900 * math.exp(-k * 4.0), 0.50 - 0.32 * k
+    if t < OPEN:   # idle + warm-up revs makin agresif + final rev
         rpm = 920 + 75 * math.sin(t * 19.5) + 40 * math.sin(t * 7.3)
         load = 0.18
-        for c, amp, w in [(1.02, 2400, 0.085), (1.28, 3600, 0.095),
-                          (1.52, 4700, 0.10)]:
+        for c, amp, w in [(3.9, 2600, 0.16), (4.5, 3800, 0.18),
+                          (5.1, 4800, 0.20), (6.1, 5600, 0.42)]:
             b = math.exp(-((t - c) / w) ** 2)
             rpm += amp * b
-            load += 0.75 * b
+            load += 0.80 * b
+        if t > 6.55:  # final rev ditahan menuju launch
+            k = smooth(6.55, OPEN, t)
+            rpm = rpm * (1 - k) + 6200 * k
+            load = load * (1 - k) + 0.98 * k
         return rpm, min(load, 1.0)
-    rpm, _g = gear_rpm(v)
+    rt = t - OPEN
+    rpm, _g = gear_rpm(speed(t))
+    if rt < 1.2:  # launch menyambung final rev, tanpa jeda
+        k = smooth(0.0, 1.2, rt)
+        rpm = 6200 * (1 - k) + rpm * k
     load = 0.92
-    # variasi natural: napas throttle halus, bukan garis lurus
     rpm *= 1 + 0.012 * math.sin(t * 2.7) + 0.008 * math.sin(t * 6.1 + 1.3)
-    if t > 18.70:  # lepas gas: turun bertahap + downshift blip
-        k = smooth(18.70, 20.0, t)
+    if rt > 18.70:  # lepas gas: turun + downshift blip
+        k = smooth(OPEN + 18.70, DUR, t)
         rpm = rpm * (1 - k) + 1050 * k
         load = 0.92 * (1 - k) + 0.16 * k
         for c in DOWNSHIFTS:
@@ -165,11 +182,11 @@ for st in SHIFT_TIMES:                    # pops + clunk tiap upshift
     for _ in range(random.randint(1, 3)):
         burst(st + random.uniform(0.08, 0.30), 0.05,
               random.uniform(0.18, 0.38), random.uniform(0.3, 0.7))
-for c in [1.10, 1.37, 1.60]:              # crackle saat rev turun
+for c in [4.08, 4.70, 5.32, 6.55]:              # crackle saat rev turun
     for _ in range(4):
         burst(c + random.uniform(0, 0.16), 0.045,
               random.uniform(0.15, 0.34), random.uniform(0.3, 0.7))
-for t0 in [18.75, 18.92, 19.10, 19.42, 19.60, 19.80]:  # overrun crackles
+for t0 in [OPEN + x for x in (18.75, 18.92, 19.10, 19.42, 19.60, 19.80)]:  # overrun crackles
     for _ in range(random.randint(2, 5)):
         burst(t0 + random.uniform(0, 0.14), random.uniform(0.04, 0.09),
               random.uniform(0.20, 0.48), random.uniform(0.3, 0.7), 75)
@@ -231,20 +248,23 @@ for n in range(N):
         if car == 0:
             prev_noise = nz
         crank_gate = 1.0
-        if t < 0.40:  # sputter crank: firing belum stabil
+        if 2.60 <= t < 3.00:  # sputter crank: firing belum stabil
             crank_gate = 0.25 + 0.75 * max(0.0, math.sin(t * 55)) ** 3
         eng[car] = (tone + sub + growl + 0.55 * pulse * load
-                    + exh + hiss) * (0.16 + 0.84 * load) * cut * crank_gate
+                    + exh + hiss) * (0.16 + 0.84 * load) * cut * crank_gate \
+                    * (0.0 if t < 2.60 else 1.0)
     # starter motor: whine naik + klik solenoid di awal crank
     starter = 0.0
-    if t < 0.42:
-        sf = 330 + 260 * (t / 0.42)
-        starter = 0.16 * math.sin(2 * math.pi * sf * t) * (1 - t / 0.42)
-        if t < 0.03:
-            starter += 0.5 * random.uniform(-1, 1) * (1 - t / 0.03)
+    if 2.60 <= t < 3.02:
+        k = (t - 2.60) / 0.42
+        sf = 330 + 260 * k
+        starter = 0.16 * math.sin(2 * math.pi * sf * t) * (1 - k)
+        if t < 2.63:
+            starter += 0.5 * random.uniform(-1, 1) * (1 - (t - 2.60) / 0.03)
     # angin + ban mengikuti kecepatan
     lp_wind += 0.045 * (random.uniform(-1, 1) - lp_wind)
-    wind = lp_wind * 2.3 * (v / 52) ** 1.6 * (0.4 + 0.6 * load)
+    wind = lp_wind * (2.3 * (v / 52) ** 1.6 * (0.4 + 0.6 * load)
+                      + (0.55 if t < 2.60 else 0.0))  # atmosfer intro
     tire = lp_wind * 0.35 * min(v / 46, 1)
     g = min(t / 0.05, 1) * min((DUR - t) / 0.45, 1) * sg * fly_gain
     # stereo: merah dominan kiri, biru kanan; flyby menyapu pan
@@ -267,7 +287,7 @@ if sample:
     grain = int(0.18 * SR)
     hop = int(0.09 * SR)
     lo, hi = int(len(sample) * 0.08), int(len(sample) * 0.92) - grain
-    for start in range(int(0.8 * SR), N - grain, hop):
+    for start in range(int(3.0 * SR), N - grain, hop):
         t = start / SR
         rpm, load = rpm_load(t)
         rate = 0.62 + (rpm / 6800) * 0.95      # varispeed mengikuti RPM
