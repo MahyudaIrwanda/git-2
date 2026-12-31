@@ -16,7 +16,8 @@
 //      ENCODE (default 1), GL (default angle = GPU asli d3d11;
 //      isi "swiftshader" hanya bila GPU bermasalah),
 //      CHROME_PATH (opsional, bila Chrome tidak ketemu otomatis).
-// Preview 20% balapan-corvette: FRAME_START=0 FRAME_END=119. Full: 0-599.
+// Balapan-corvette: preview 20% 30fps FRAME 0-119; full 60fps FRAME 0-1199
+// (FPS=60, durasi tetap 20 detik, timing scene berbasis waktu).
 // Bila folder proyek punya audio.py, dijalankan dan engine.wav-nya di-encode
 // ikut MP4; bila tidak ada, MP4 dibuat tanpa audio.
 import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'fs';
@@ -27,7 +28,9 @@ import http from 'http';
 import os from 'os';
 
 const FPS = parseInt(process.env.FPS ?? '30', 10);
-const TOTAL = parseInt(process.env.TOTAL_FRAMES ?? '600', 10);
+const DURATION = parseFloat(process.env.DURATION ?? '20');
+// Total frame mengikuti FPS x durasi: preview 30fps=600, full 60fps=1200.
+const TOTAL = parseInt(process.env.TOTAL_FRAMES ?? String(Math.round(FPS * DURATION)), 10);
 const WIDTH = parseInt(process.env.WIDTH ?? '1280', 10);
 const HEIGHT = parseInt(process.env.HEIGHT ?? '720', 10);
 const START = parseInt(process.env.FRAME_START ?? '0', 10);
@@ -159,7 +162,7 @@ async function worker(id) {
     const f = next++;
     if (f > END) break;
     const ev = await cdp('Runtime.evaluate',
-      { expression: `window.renderFrame(${f / FPS})`, returnByValue: true }, sessionId);
+      { expression: `window.renderFrame(${f / FPS}, ${FPS})`, returnByValue: true }, sessionId);
     if (ev.exceptionDetails) throw new Error('renderFrame: ' + JSON.stringify(ev.exceptionDetails).slice(0, 500));
     const shot = await cdp('Page.captureScreenshot',
       { format: 'jpeg', quality: 92, fromSurface: true }, sessionId);

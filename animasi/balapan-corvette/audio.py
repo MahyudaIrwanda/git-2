@@ -7,7 +7,44 @@ saat shift/deselerasi, wind + tire noise, whoosh Doppler saat pergantian
 shot flyby, stereo: mobil merah kiri, biru kanan. Engine dominan, tanpa
 musik, soft-clip tanh + normalisasi -1 dBFS (tanpa clipping).
 """
-import math, random, struct, wave
+import glob, math, os, random, struct, subprocess, wave
+
+# --- Sampel V8 asli Pixabay (unduh sekali, simpan lokal, JANGAN commit) ---
+# Lisensi Pixabay Content License: bebas komersial, atribusi tidak wajib,
+# modifikasi boleh, tapi file tidak boleh didistribusikan standalone --
+# karena itu sampel hanya hidup di laptop, tidak masuk repo publik.
+# Unduh dari halaman berikut lalu simpan dengan nama persis ini di
+# animasi/aset/audio/ :
+SAMPLES = {
+    'rev':  ('pixabay-corvette-45509',
+             'https://pixabay.com/sound-effects/city-starting-and-revving-a-74-corvette-45509/'),
+    'roar': ('pixabay-engine-roaring-376881',
+             'https://pixabay.com/sound-effects/film-special-effects-car-engine-roaring-376881/'),
+    'idle': ('pixabay-v8-idling-48604',
+             'https://pixabay.com/sound-effects/city-009988-open-header-v8-cars-idling-and-revving-48604/'),
+}
+AUDIO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         '..', 'aset', 'audio')
+
+def load_sample(stem):
+    """Decode sampel apa pun ekstensinya jadi mono float via ffmpeg."""
+    hits = sorted(glob.glob(os.path.join(AUDIO_DIR, stem + '.*')))
+    hits = [h for h in hits if not h.endswith(('.md', '.txt'))]
+    if not hits:
+        return None
+    try:
+        raw = subprocess.run(
+            ['ffmpeg', '-v', 'error', '-i', hits[0], '-ac', '1',
+             '-ar', '44100', '-f', 'f32le', '-'],
+            capture_output=True, timeout=60).stdout
+    except Exception:
+        return None
+    n = len(raw) // 4
+    if n < 4410:
+        return None
+    data = list(struct.unpack('<%df' % n, raw[:n * 4]))
+    rms = math.sqrt(sum(x * x for x in data) / n) or 1e-6
+    return [x / rms * 0.22 for x in data]  # normalisasi RMS antar sampel
 
 SR, DUR = 44100, 20.0
 random.seed(11)
@@ -105,6 +142,61 @@ for n in range(N):
     # stereo: merah dominan kiri, biru dominan kanan, engine paling depan
     left[n] = (eng[0] * 0.95 + eng[1] * 0.45 + pop + wind * 0.8 + tire + whoosh_l) * g
     right[n] = (eng[1] * 0.95 + eng[0] * 0.45 + pop * 0.9 + wind * 0.85 + tire + whoosh_r) * g
+
+# --- Lapisan sampel asli di atas fondasi sintetis ---
+samples = {k: load_sample(stem) for k, (stem, _u) in SAMPLES.items()}
+have = [k for k, v in samples.items() if v]
+if have:
+    print('sampel Pixabay dipakai:', ', '.join(have))
+    # fondasi sintetis diturunkan: sampel jadi engine dominan, synth
+    # tinggal mengisi pops/wind/tire/doppler + body bass
+    left = [x * 0.45 for x in left]
+    right = [x * 0.45 for x in right]
+    # varispeed loop: posisi baca maju mengikuti RPM (pitch naik-turun
+    # realistis), loop di segmen tengah sampel dengan crossfade ujung
+    def add_varispeed(data, t0, t1, gain, pan, rate_fn, phase0=0.35):
+        if not data:
+            return
+        lo = int(len(data) * 0.18); hi = int(len(data) * 0.92)
+        span = max(hi - lo, 1)
+        pos = lo + span * phase0
+        fade = int(0.06 * SR)
+        for n in range(int(t0 * SR), min(int(t1 * SR), N)):
+            t = n / SR
+            env = min((t - t0) / 0.25, 1, (t1 - t) / 0.35, 1)
+            if env <= 0:
+                continue
+            i = int(pos)
+            frac = pos - i
+            a = data[i % len(data)]; b = data[(i + 1) % len(data)]
+            s = (a + (b - a) * frac) * gain * env
+            # crossfade saat mendekati ujung loop
+            d = hi - pos
+            if d < fade:
+                j = lo + (fade - d)
+                s = s * (d / fade) + data[int(j) % len(data)] * gain * env * (1 - d / fade)
+            left[n] += s * (1 - pan)
+            right[n] += s * pan
+            pos += rate_fn(t)
+            if pos >= hi:
+                pos = lo + (pos - hi)
+    def rate_rpm(t, base=0.72):
+        rpm, _g = rpm_at(speed(t))
+        return base + (rpm - 3200) / 3600 * 0.85   # 0.72 .. 1.57
+    # idle open-header di start, rev Corvette saat launch, roar selama
+    # balapan, idle/rev lagi saat surge + lepas gas finish (downshift)
+    add_varispeed(samples['idle'], 0.0, 1.2, 0.55, 0.5, lambda t: 0.8)
+    add_varispeed(samples['rev'], 0.4, 4.2, 1.15, 0.38, rate_rpm, 0.1)
+    add_varispeed(samples['roar'], 3.2, 17.0, 1.25, 0.42, rate_rpm, 0.5)
+    add_varispeed(samples['roar'], 3.2, 17.0, 0.8, 0.62,
+                  lambda t: rate_rpm(t) * 0.965, 0.75)   # mobil biru kanan
+    add_varispeed(samples['idle'], 16.5, 20.0, 0.95, 0.5,
+                  lambda t: 1.25 - max(t - 19.55, 0) * 0.9, 0.3)
+else:
+    print('SAMPEL PIXABAY TIDAK DITEMUKAN - pakai V8 sintetis saja.')
+    print('Unduh sekali dari halaman berikut, simpan di animasi/aset/audio/ :')
+    for stem, url in SAMPLES.values():
+        print(f'  {stem}.mp3  <-  {url}')
 
 # soft clip + normalisasi -1 dBFS
 left = [math.tanh(x * 0.62) for x in left]

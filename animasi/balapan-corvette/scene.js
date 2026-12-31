@@ -1659,7 +1659,7 @@ function setParticles(points, fn) {
   fn(arr);
   points.geometry.attributes.position.needsUpdate = true;
 }
-window.renderFrame = function (t) {
+window.renderFrame = function (t, fps = 30) {
   t = clamp(t, 0, DUR - 0.001);
   const dist = distance(t), spd = speedAt(t);
   const st = carState(t);
@@ -1762,12 +1762,12 @@ window.renderFrame = function (t) {
   // kamera
   const mid = { x: (st.red.x + st.blue.x) / 2, z: (st.red.z + st.blue.z) / 2 };
   const cam = cameraAt(t);
-  const shake = clamp(spd / 46, 0, 1) * 0.05;
+  const shake = clamp(spd / 46, 0, 1) * 0.05 * Math.sqrt(30 / fps); // 60fps lebih halus
   camera.position.set(
     mid.x + cam.pos[0] + Math.sin(t * 39) * shake + Math.sin(t * 7.3) * shake * 0.7,
     cam.pos[1] + Math.sin(t * 47 + 2) * shake + Math.sin(t * 5.9 + 1) * shake * 0.6,
     mid.z + cam.pos[2]);
-  window.__blurK = clamp((spd - 18) / 46, 0, 1) * 0.016; // motion blur saat ngebut
+  window.__blurK = clamp((spd - 18) / 46, 0, 1) * 0.016 * (30 / fps); // blur per frame: 60fps separuhnya
   camera.lookAt(mid.x + cam.look[0], cam.look[1], mid.z + cam.look[2]);
   camera.fov = cam.fov + clamp(spd - 40, 0, 14) * 0.55; // FOV kick saat ngebut
   camera.updateProjectionMatrix();
