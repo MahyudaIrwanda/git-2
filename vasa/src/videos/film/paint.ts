@@ -640,22 +640,22 @@ export const waterMarks = (key: string, nCrest: number, nGlint: number) => ctex(
         g.strokeStyle = col; g.lineWidth = lw * k;
         g.beginPath(); g.moveTo(-w / 2, dy); g.quadraticCurveTo(0, dy - sag * 2, w / 2, dy); g.stroke();
       };
-      arc(0, "rgb(110,0,0)", 1.6);        // crest, soft (revisi: bukan coretan tajam)
-      arc(lw * 2.2, "rgb(0,55,0)", 1.4);  // trough right under it, faint
+      arc(0, "rgb(255,0,0)", 1);          // crest
+      arc(lw * 1.5, "rgb(0,255,0)", 0.9); // trough right under it
       g.restore();
     });
   }
   for (let i = 0; i < nGlint; i++) { // glints: long thin straight lines
     const x = U(r, 0, S), y = U(r, 0, S), len = U(r, 40, 140), lw = U(r, 1.2, 2.4), a = U(r, 0, Math.PI);
     wrap2(S, S, x, y, len, (xx, yy) => {
-      g.save(); g.translate(xx, yy); g.rotate(a); g.strokeStyle = "rgb(0,0,90)"; g.lineWidth = lw * 1.6;
+      g.save(); g.translate(xx, yy); g.rotate(a); g.strokeStyle = "rgb(0,0,255)"; g.lineWidth = lw;
       g.beginPath(); g.moveTo(-len / 2, 0); g.lineTo(len / 2, 0); g.stroke(); g.restore();
     });
   }
   g.globalCompositeOperation = "source-over";
 });
-export const waterNear = () => waterMarks("near", 16, 3);  // revisi: lebih jarang + lembut
-export const waterFar = () => waterMarks("far", 120, 16);  // revisi: lebih jarang + lembut, at 40 m tiles
+export const waterNear = () => waterMarks("near", 28, 5);  // ~0.3 % crest area
+export const waterFar = () => waterMarks("far", 220, 30);  // ~2.5 % crest + glints, at 40 m tiles
 
 /** Cloud sprite, 1024 x 512, three painted tones and a flat soft bottom, no outline.
  *  Ref cumulus: lit crown #f1f6fc-#fbfafd (L* 96-98, warm in haze #faedd7), mid #dadae9-#e5edf9, lavender-blue

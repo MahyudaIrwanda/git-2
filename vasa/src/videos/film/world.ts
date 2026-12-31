@@ -1,19 +1,14 @@
-// The whole Vasa world as one three.js scene: sky, harbour water, the quay and the town (harbour.ts), the Vasa
-// (ship.ts) posed every frame from the story, her museum twin on the cradle, the kid's tub with two toy boats, the
-// inquiry table, the 1961 pontoons, clouds and the cast. update(id, f, camera) poses everything for shot `id` at
-// frame f (a pure function of id + f).
+// Dunia prototipe Lamborghini vs Ferrari: langit/cahaya/awan dari template, empat set di sets.ts,
+// tokoh dari cast.ts. update(id, f, camera) mempose semuanya untuk shot `id` frame f.
 import * as THREE from "three";
-import { Batch, boxGeo, V, lam, Kit, Ray } from "./build";
-import { buildHarbour } from "./harbour";
-import { ctex, cobbleHD, grassHD, stoneHD, waterNear, waterFar, cloudHD } from "./paint";
+import { V, Kit } from "./build";
+import { ctex, cloudHD } from "./paint";
 import { LIGHTS, LOOK, LightPreset } from "./lights";
-import { TONE, CHAR, LFB, untone } from "./shade";
+import { TONE, CHAR, untone } from "./shade";
 import { NOINK } from "./ink";
-import { Pool, Actor, Fx, stage, STONE_ON, POKE, FLIP } from "./cast";
-import { Ship, swedenFlagTex } from "./ship";
-import { ASPECT } from "./format";
-import { FPS, D0, SHOTS, camAt, shipAt, onShip, V3, smooth, ShotDef, KIDAT, COURT, CHAIR_AT, MUSEUM, SINK } from "./story";
-
+import { Pool, Actor, Fx, stage } from "./cast";
+import { buildSets, Dyn } from "./sets";
+import { FPS, SHOTS, camAt, dynPose, V3, ShotDef } from "./story";
 export const loadKit = () => Promise.resolve({} as Kit);
 
 const discTex = () => ctex("sunDisc", 128, 128, (g) => {
@@ -30,46 +25,7 @@ const haloTex = () => ctex("sunHalo", 256, 256, (g) => {
   g.putImageData(im, 0, 0);
 });
 /** per-shot sun override (camera-relative az / el in degrees) */
-const SUN_SHOT: Record<number, { az?: number; el?: number }> = { 2: { az: 110 }, 4: { az: 120, el: 40 }, 9: { az: 60 }, 19: { az: 150, el: 16 }, 21: { az: 145, el: 40 } };
-
-/** every lens position of the film looking at its subject (houses in the way are left out) */
-const sightLines = (): Ray[] => {
-  const out: Ray[] = [];
-  for (const s of SHOTS) for (let f = s.a - 8; f < s.b + 8; f += 3) {
-    const c = camAt(s.id, Math.max(0, Math.min(f, SHOTS[SHOTS.length - 1].b - 1))), o = V(...c.pos), look = V(...c.look);
-    const fw = look.clone().sub(o), len = fw.length();
-    fw.normalize();
-    const rt = fw.clone().cross(V(0, 1, 0)).normalize(), up = rt.clone().cross(fw);
-    const ty = Math.tan((c.fov * Math.PI) / 360), tx = ty * ASPECT;
-    for (const [sx, sy] of [[0, 0], [-0.6, 0], [0.6, 0], [0, 0.6], [0, -0.4], [-0.85, -0.3], [0.85, -0.3]])
-      out.push({ o, d: fw.clone().addScaledVector(rt, sx * tx).addScaledVector(up, sy * ty), len, core: sx === 0 && sy === 0 });
-  }
-  return out;
-};
-
-/** toy boat: hull, deck, mast, sail, pennant; a group whose `roll` child rolls about the boat's long axis (local z) */
-const toyBoat = (hullCol: string, sailCol: string) => {
-  const g = new THREE.Group(), r = new THREE.Group();
-  g.add(r);
-  const hull = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(0.07, 0.075, 0.23);
-  const m = (c: string) => lam("toy" + c, () => ({ color: c, side: THREE.DoubleSide }));
-  r.add(new THREE.Mesh(hull, m(hullCol)));
-  const deck = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2).scale(0.068, 1, 0.225);
-  r.add(new THREE.Mesh(deck, m(hullCol)));
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.007, 0.34, 6).translate(0, 0.17, 0), m("#7a4a2c"));
-  r.add(mast);
-  const sail = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.12).translate(0, 0.2, 0.008), m(sailCol));
-  r.add(sail);
-  const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.025).translate(0, 0.2, 0.009), m(hullCol));
-  r.add(stripe);
-  const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 0.035).translate(0.03, 0.32, 0), lam("toyFlag", () => ({ map: swedenFlagTex(), side: THREE.DoubleSide })));
-  r.add(flag);
-  const stone = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 8), m("#8a8a94"));
-  r.add(stone);
-  g.traverse((o) => { const mm = o as THREE.Mesh; if (mm.isMesh) { mm.castShadow = true; mm.receiveShadow = true; } });
-  return { g, r, stone };
-};
-
+const SUN_SHOT: Record<number, { az?: number; el?: number }> = { 7: { az: 135 }, 14: { az: 150, el: 15 }, 15: { az: 152, el: 13 } };
 export class World {
   root = new THREE.Group();
   private pool = new Pool();
@@ -78,15 +34,12 @@ export class World {
   private hemi: THREE.HemisphereLight; private sun: THREE.DirectionalLight;
   private sky: THREE.Mesh; private skyMat: THREE.ShaderMaterial;
   private fog = new THREE.Fog("#bccbec", 25, 420);
-  private WU: Record<string, THREE.IUniform>;
   private sunDisc: THREE.Sprite; private sunHalo: THREE.Sprite;
   private sunCache = new Map<number, THREE.Vector3>();
   private cloudMaps: Record<"day" | "golden", THREE.Texture[]>;
   private clouds: THREE.Mesh[] = [];
-  private ship = new Ship(); private museumShip = new Ship();
-  private boatA: ReturnType<typeof toyBoat>; private boatB: ReturnType<typeof toyBoat>;
-  private pontoons = new THREE.Group();
   private frustum = new THREE.Frustum();
+  private dyn: Dyn;
   private m4 = new THREE.Matrix4(); private v = new THREE.Vector3(); private sph = new THREE.Sphere();
 
   constructor(kit: Kit) {
@@ -128,87 +81,8 @@ export class World {
       this.clouds.push(m); R.add(m);
     }
 
-    // ---- ground: the quay and town, the quay wall, the far shore ----
-    const b = new Batch();
-    const cobble = lam("cobbleHD", () => ({ map: cobbleHD() })), grass = lam("grassHD", () => ({ map: grassHD() }));
-    const wall = lam("wallHD", () => ({ map: stoneHD("wallHD", ["#c9bcaa", "#bfb19f", "#d1c5b4", "#b8aa97"], "#958776") }));
-    const cope = lam("copeHD", () => ({ map: stoneHD("copeHD", ["#e6dccd", "#ddd3c3", "#ece4d6", "#d6cbba"], "#aea293") }));
-    b.add(quadUp(-700, 900, -700, -30.6, 400, 167), cobble);
-    b.add(boxGeo(V(-700, D0 - 0.05, -30.6), V(900, D0 + 0.06, -29.95), 2), cope);
-    b.add(wallQuad(-700, 900, -30, 1), wall);
-    b.add(quadUp(-700, 900, 200, 900, 175, 87, 0.6), grass);
-    b.add(wallQuad(900, -700, 200, -1, 0.6), wall);
-    // the kid's half-barrel tub, water inside
-    const staves = lam("tubWood", () => ({ map: tubTex() }));
-    b.add(new THREE.CylinderGeometry(0.78, 0.7, 0.6, 28, 1, true).translate(0, 0.3, 0), staves, new THREE.Matrix4().makeTranslation(KIDAT[0], D0, KIDAT[2]));
-    b.add(new THREE.CylinderGeometry(0.8, 0.8, 0.05, 28, 1, true).translate(0, 0.58, 0), lam("tubHoop", () => ({ color: "#4a4f5a", side: THREE.DoubleSide })), new THREE.Matrix4().makeTranslation(KIDAT[0], D0, KIDAT[2]));
-    b.add(new THREE.CircleGeometry(0.74, 28).rotateX(-Math.PI / 2), lam("tubWater", () => ({ color: "#2f7fb5" })), new THREE.Matrix4().makeTranslation(KIDAT[0], D0 + 0.5, KIDAT[2]));
-    // the inquiry: a long table with a green cloth, papers, a candle, the empty chair, a big flag on the palace wall
-    const cloth = lam("cloth", () => ({ color: "#2f6a43" })), oak = lam("chairOak", () => ({ color: "#6a4228" })), paper = lam("paper", () => ({ color: "#f3ecd8" }));
-    b.add(boxGeo(V(COURT[0] - 1.6, D0, COURT[2] - 0.5), V(COURT[0] + 3.6, D0 + 0.85, COURT[2] + 0.5)), cloth);
-    for (const [dx, dz] of [[-0.6, 0.1], [1.0, -0.1], [2.4, 0.15]]) b.add(boxGeo(V(COURT[0] + dx, D0 + 0.85, COURT[2] + dz - 0.15), V(COURT[0] + dx + 0.42, D0 + 0.87, COURT[2] + dz + 0.15)), paper);
-    b.add(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 8).translate(0, 0.15, 0), paper, new THREE.Matrix4().makeTranslation(COURT[0] + 3.2, D0 + 0.85, COURT[2] + 0.2));
-    b.add(boxGeo(V(CHAIR_AT[0] - 0.3, D0, CHAIR_AT[2] - 0.3), V(CHAIR_AT[0] + 0.3, D0 + 0.5, CHAIR_AT[2] + 0.3)), oak);
-    b.add(boxGeo(V(CHAIR_AT[0] - 0.3, D0 + 0.5, CHAIR_AT[2] - 0.34), V(CHAIR_AT[0] + 0.3, D0 + 1.5, CHAIR_AT[2] - 0.26)), oak);
-    for (let j = 0; j < 3; j++) b.add(boxGeo(V(COURT[0] - 0.7 + j * 1.6, D0 + 0.45, COURT[2] - 1.5), V(COURT[0] - 0.1 + j * 1.6, D0 + 1.7, COURT[2] - 1.42)), oak);
-    const banner = new THREE.Mesh(new THREE.PlaneGeometry(5, 3.1), lam("bannerSwe", () => ({ map: swedenFlagTex(), side: THREE.DoubleSide })));
-    banner.position.set(COURT[0] + 1, D0 + 6.5, -69.9); R.add(banner);
-    b.build(R);
-    buildHarbour(R, kit, sightLines());
-
-    // ---- water ----
-    const wNear = waterNear(), wFar = waterFar();
-    for (const t of [wNear, wFar]) { t.colorSpace = THREE.NoColorSpace; t.anisotropy = 16; t.needsUpdate = true; }
-    this.WU = {
-      wNearC: { value: new THREE.Color() }, wMidC: { value: new THREE.Color() }, wFarC: { value: new THREE.Color() },
-      wCrest: { value: new THREE.Color() }, wTrough: { value: new THREE.Color() }, wGlint: { value: new THREE.Color() },
-      wShade: { value: new THREE.Vector3(0.5, 0.56, 0.72) }, wNearTex: { value: wNear }, wFarTex: { value: wFar }, wTime: { value: 0 },
-      wShip: { value: new THREE.Vector4(0, -23, 0, 0) }, // x, z, yaw, foam strength (revisi air)
-    };
-    const waterM = new THREE.MeshLambertMaterial({ color: 0xffffff });
-    waterM.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, this.WU);
-      sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nvarying vec3 vWP;")
-        .replace("#include <project_vertex>", "#include <project_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
-      sh.fragmentShader = sh.fragmentShader
-        .replace("#include <common>", WATER_DECL)
-        .replace("#include <map_fragment>", WATER_COL)
-        .replace("#include <lights_fragment_begin>", "float sunVis = 1.0;\n" + LFB)
-        .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n  reflectedLight.directDiffuse = diffuseColor.rgb * mix(wShade, vec3(1.0), sunVis);\n  reflectedLight.indirectDiffuse = vec3(0.0);");
-    };
-    waterM.customProgramCacheKey = () => "harbour2";
-    const wm = new THREE.Mesh(quadUp(-900, 900, -30, 200, 1, 1, -D0), waterM);
-    wm.receiveShadow = true;
-    R.add(wm);
-
-    // ---- the ships ----
-    R.add(this.ship.group, this.museumShip.group);
-    this.museumShip.pose({ x: MUSEUM.x, z: MUSEUM.z, yaw: 0, heel: 0, sink: -(D0 + 4.6 + 1.1), ports: 0.35, guns: 0, sails: 0, billow: 0, t: 0, tops: false });
-    this.museumShip.bare(true);
-    // ---- toy boats ----
-    this.boatA = toyBoat("#d23b3b", "#f4efe2"); this.boatB = toyBoat("#3f6fb5", "#f4efe2");
-    this.boatA.g.scale.setScalar(1.35); this.boatB.g.scale.setScalar(1.35);
-    this.boatA.g.position.set(KIDAT[0] - 0.3, D0 + 0.5, KIDAT[2] + 0.05); this.boatA.g.rotation.y = 0.85;
-    this.boatB.g.position.set(KIDAT[0] + 0.3, D0 + 0.5, KIDAT[2] - 0.02); this.boatB.g.rotation.y = -0.8;
-    this.boatA.stone.position.set(0, 0.0, 0.02);
-    R.add(this.boatA.g, this.boatB.g);
-    // ---- 1961 pontoons with A-frame cranes and lifting cables (shot 20) ----
-    const grey = lam("pontoon", () => ({ color: "#7d838e" })), red = lam("pontoonRed", () => ({ color: "#b5483a" })), cable = lam("cable", () => ({ color: "#2a2a30" }));
-    const pb = new Batch();
-    for (const s of [-1, 1]) {
-      pb.add(boxGeo(V(-24, -1.6, s * 12.5 - 4), V(24, 1.6, s * 12.5 + 4), 0, true), grey);
-      pb.add(boxGeo(V(-24.05, -0.2, s * 12.5 - 4.05), V(24.05, 0.4, s * 12.5 + 4.05)), red);
-      for (const x of [-14, 0, 14]) {
-        for (const dz of [-2.5, 2.5]) pb.add(beamGeo(V(x, 1.6, s * 12.5 + dz), V(x, 12, s * 9.5), 0.3), grey);
-        pb.add(beamGeo(V(x, 12, s * 9.5), V(x, 2.5, s * 4.5), 0.1), cable);
-      }
-    }
-    pb.build(this.pontoons);
-    this.pontoons.visible = false;
-    R.add(this.pontoons);
+    this.dyn = buildSets(R, kit);
   }
-
   private shotSun(id: number, s: ShotDef, L: LightPreset) {
     let v = this.sunCache.get(id);
     if (v) return v;
@@ -270,22 +144,24 @@ export class World {
       m.lookAt(cam.position.x, m.position.y, cam.position.z);
       mat.map = this.cloudMaps[s.light][i % 4];
     }
-    const W = this.WU, wc = K.water;
-    untone(wc.near, W.wNearC.value); untone(wc.mid, W.wMidC.value); untone(wc.far, W.wFarC.value);
-    untone(wc.crest, W.wCrest.value); untone(wc.trough, W.wTrough.value); untone(wc.glint, W.wGlint.value);
-    W.wShade.value.set(...wc.shade); W.wTime.value = t;
-    { const sp0 = shipAt(id, t); W.wShip.value.set(sp0.x, sp0.z, sp0.yaw, sp0.hidden || sp0.sink > 20 ? 0 : id >= 11 && id <= 17 ? 1 : 0.45); }
-    // ---- the ship ----
-    const sp = shipAt(id, t);
-    this.ship.group.visible = !sp.hidden;
-    if (!sp.hidden) { this.ship.pose(sp); this.ship.bare(!!sp.bare); }
-    this.museumShip.group.visible = id >= 20;
-    this.pontoons.visible = id === 20;
-    if (id === 20) {
-      const p = onShip({ ...sp, heel: 0, sink: 0 }, [0, 0, 0]);
-      this.pontoons.position.set(p[0], 0, p[2]); this.pontoons.rotation.set(0, sp.yaw, 0);
+    // ---- benda bergerak: kendaraan, crane, burung (pose story), bendera berkibar, awan melayang ----
+    for (const [name, g] of this.dyn) {
+      if (name.startsWith("flag")) {
+        const i = Number(name.slice(4)) || 0;
+        g.rotation.y = Math.sin(t * 2.6 + i * 1.9) * 0.42;
+        g.rotation.z = Math.sin(t * 3.7 + i * 2.6) * 0.09;
+        continue;
+      }
+      const p = dynPose(name, t);
+      if (!p) continue;
+      g.position.set(p.x, p.y, p.z);
+      g.rotation.set(p.pitch ?? 0, p.yaw, p.roll ?? 0);
+      if (p.scale) g.scale.setScalar(p.scale);
     }
-    this.poseToys(t);
+    for (let i = 0; i < this.clouds.length; i++) {
+      const m = this.clouds[i];
+      m.position.x += Math.sin(t * 0.05 + i * 2.1) * 0.6;
+    }
     // ---- cast + effects ----
     const right = V(0, 0, 0).setFromMatrixColumn(cam.matrixWorld, 0), fwd = V(0, 0, 0); cam.getWorldDirection(fwd);
     const st = stage(id, t, { pos: cam.position, right, fwd });
@@ -328,77 +204,5 @@ export class World {
   }
 
   /** two toy boats: A (stone in the bottom) rocks back up; B (stone on the mast head) wobbles, then capsizes */
-  private poseToys(t: number) {
-    const bob = (k: number) => 0.006 * Math.sin(t * 2.1 + k);
-    const A = this.boatA, B = this.boatB;
-    A.g.position.y = D0 + 0.545 + bob(0); B.g.position.y = D0 + 0.545 + bob(1.7);
-    const dA = t - POKE, dB = t - POKE;
-    A.r.rotation.z = (dA > 0 ? 0.42 * Math.exp(-2.4 * dA) * Math.sin(8 * dA) : 0) + 0.02 * Math.sin(t * 1.7);
-    const wob = t > STONE_ON ? 0.16 * Math.exp(-1.6 * (t - STONE_ON)) * Math.sin(10 * (t - STONE_ON)) : 0;
-    let rb = wob + 0.025 * Math.sin(t * 1.5 + 1);
-    if (dB > 0) rb = dB < FLIP - POKE ? 0.5 * Math.sin(Math.min(1, dB / 0.3) * Math.PI * 0.5) + (Math.PI - 0.5) * smooth((dB - 0.3) / (FLIP - POKE - 0.3)) ** 2 : Math.PI + 0.06 * Math.sin(t * 2);
-    B.r.rotation.z = -rb;
-    B.r.position.y = dB > 0 ? -0.05 * smooth((dB - 0.4) / 0.4) : 0;
-    B.stone.visible = t > STONE_ON;
-    B.stone.position.set(0, 0.36, 0);
-    A.stone.visible = true;
-  }
 }
-
-const WATER_DECL = `#include <common>
-varying vec3 vWP;
-uniform vec3 wNearC, wMidC, wFarC, wCrest, wTrough, wGlint, wShade;
-uniform sampler2D wNearTex, wFarTex;
-uniform float wTime;
-uniform vec4 wShip;`;
-const WATER_COL = `
-  vec3 wV = vWP - cameraPosition;
-  float wd = length(wV);
-  float wDep = asin(clamp(-wV.y / wd, 0.0, 1.0));
-  float wf = 1.0 - smoothstep(0.0, 0.42, wDep);
-  vec3 wc = mix(mix(wNearC, wMidC, smoothstep(0.0, 0.55, wf)), wFarC, smoothstep(0.55, 1.0, wf));
-  vec2 wp = vWP.xz + vec2(0.12 * wTime, 0.05 * wTime);
-  // revisi air: gradasi flat + pita gelombang lembut, riak halus, foam di lambung (bukan coretan)
-  float band = 0.5 + 0.5 * sin(wp.x * 0.10 + wp.y * 0.16 + 1.7 * sin(wp.x * 0.03 - wTime * 0.12));
-  float band2 = 0.5 + 0.5 * sin(wp.y * 0.34 - wp.x * 0.07 + wTime * 0.10);
-  wc = mix(wc, wCrest, band * 0.10 + band2 * 0.06);
-  wc = mix(wc, wTrough, (1.0 - band) * 0.08);
-  vec4 mk = mix(texture2D(wNearTex, wp / 10.0), texture2D(wFarTex, wp / 46.0 + 0.37), smoothstep(25.0, 90.0, wd));
-  wc = mix(wc, wTrough, mk.g * 0.35);
-  wc = mix(wc, wCrest, mk.r * 0.55);
-  wc = mix(wc, wGlint, mk.b * (0.18 + 0.3 * wf));
-  vec2 sd = vWP.xz - wShip.xy;
-  float cy = cos(wShip.z), sy = sin(wShip.z);
-  vec2 sl = vec2(cy * sd.x - sy * sd.y, sy * sd.x + cy * sd.y); // ship-local: x bow, y starboard
-  float ell = length(vec2(sl.x / 30.0, sl.y / 8.0));
-  float foam = smoothstep(0.14, 0.02, abs(ell - 1.0)) * (0.30 + 0.70 * mk.r);
-  float wake = smoothstep(0.0, -55.0, sl.x) * smoothstep(14.0, 2.0, abs(sl.y) + max(0.0, -sl.x - 30.0) * 0.22) * (0.3 + 0.7 * mk.r);
-  wc = mix(wc, vec3(0.96, 0.99, 1.0), clamp((foam * 0.45 + wake * 0.22) * wShip.w, 0.0, 0.55));
-  diffuseColor.rgb = wc;`;
-
-/** horizontal quad facing up at height D0 + dy covering x0..x1, z0..z1 (z0 < z1) */
-function quadUp(x0: number, x1: number, z0: number, z1: number, u: number, v: number, dy = 0) {
-  const y = D0 + dy, g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute([x0, y, z1, x1, y, z1, x1, y, z0, x0, y, z1, x1, y, z0, x0, y, z0], 3));
-  g.setAttribute("normal", new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
-  g.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, u, 0, u, v, 0, 0, u, v, 0, v], 2));
-  return g;
-}
-/** quay wall from below the water to the land top at z, facing +z (dir 1) or -z (dir -1) */
-function wallQuad(x0: number, x1: number, z: number, dir: number, top = 0) {
-  const g = new THREE.BufferGeometry(), y0 = -3, y1 = D0 + top;
-  g.setAttribute("position", new THREE.Float32BufferAttribute([x0, y0, z, x1, y0, z, x1, y1, z, x0, y0, z, x1, y1, z, x0, y1, z], 3));
-  g.setAttribute("normal", new THREE.Float32BufferAttribute(Array(6).fill([0, 0, dir]).flat(), 3));
-  const u = Math.abs(x1 - x0) / 4, v = (y1 - y0) / 4;
-  g.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, u, 0, u, v, 0, 0, u, v, 0, v], 2));
-  return g;
-}
-function beamGeo(a: THREE.Vector3, b: THREE.Vector3, th: number) {
-  const g = new THREE.BoxGeometry(th, a.distanceTo(b), th);
-  return g.applyMatrix4(new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize()), V(1, 1, 1)));
-}
-const tubTex = () => ctex("tubT", 512, 128, (g, r) => {
-  for (let x = 0; x < 512; x += 32) { const k = 0.85 + r() * 0.3; g.fillStyle = `rgb(${Math.round(160 * k)},${Math.round(105 * k)},${Math.round(62 * k)})`; g.fillRect(x, 0, 32, 128); g.fillStyle = "rgba(50,28,16,0.8)"; g.fillRect(x + 30, 0, 2, 128); }
-  g.fillStyle = "#4a4f5a"; g.fillRect(0, 18, 512, 12); g.fillRect(0, 98, 512, 12);
-});
 export type { V3 };

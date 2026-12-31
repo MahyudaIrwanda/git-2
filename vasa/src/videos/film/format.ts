@@ -4,7 +4,7 @@
 // get the same look. Cameras use a vertical fov: in 9:16 the same fov shows a narrower slice sideways, so frame
 // vertical shots tighter on the subject (or raise the fov ~10-15 deg for wides).
 export type Format = "9:16" | "16:9";
-export const FORMAT = "16:9" as Format; // default 9:16; ganti ke "16:9" untuk YouTube landscape
+export const FORMAT = "9:16" as Format; // default 9:16; ganti ke "16:9" untuk YouTube landscape
 export const W = FORMAT === "9:16" ? 1080 : 1920;
 export const H = FORMAT === "9:16" ? 1920 : 1080;
 export const ASPECT = W / H;

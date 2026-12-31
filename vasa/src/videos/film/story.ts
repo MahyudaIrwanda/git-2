@@ -1,133 +1,50 @@
-// Timeline of the Vasa short (16:9, 30 fps): 21 shots timed to the Indonesian voice-over words (voice/words.json),
-// the ship's story physics (moored test roll, departure path, salute, two gusts, the flood, the sinking, the 1961
-// raising) and the camera grammar of the bridge short: smootherstep glides 18-40 f, cuts on big reframes, every hold
-// creeps in, flip-sign impact kicks decaying over 7 f. Visual reactions land 0-3 f before their word.
-import * as THREE from "three";
-import { ShipState, MAIN_DECK, QUARTER_DECK } from "./ship";
-import { W as FW, H as FH } from "./format";
+// Timeline film penuh "Lamborghini vs Ferrari" (9:16, 30 fps, 2705 frame = 90,17 dtk,
+// pas workflow render-vasa existing: 20 potongan x 136 frame).
+// VO dipadatkan dari 93,16 dtk: jeda antar beat 0,55->0,38, antar kalimat 0,28->0,19,
+// lead 0,30->0,18; ucapan berakhir 90,05 dtk. Beat mulai (dtk): 1=0,23 2=3,61 3=16,55
+// 4=27,64 5=40,13 6=45,50 7=62,10 8=78,06. Arahan Mahyuda: ramai, minim ruang kosong ->
+// kamera rapat, set padat, tokoh latar + kendaraan + bendera/burung/partikel selalu bergerak.
+// Set dipisah sumbu x: ladang 0, bengkel 100, kantor 200, pabrik 300, peta 400, jalan 500, plaza 600.
 
 export const FPS = 30;
-export const TOTAL = 2705; // 90.17 s (voice 90.14 s)
-export const D0 = 2.2; // quay top above the water (m)
+export const TOTAL = 2705;
+export const D0 = 0;
 export type V3 = [number, number, number];
 
 export const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 export const smooth = (x: number) => { const u = clamp01(x); return u * u * (3 - 2 * u); };
 export const easeOut = (u: number) => 1 - (1 - clamp01(u)) ** 3;
-export const lin = (pts: [number, number][], x: number) => {
-  if (x <= pts[0][0]) return pts[0][1];
-  for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) {
-    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
-    return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
-  }
-  return pts[pts.length - 1][1];
-};
-/** cosine-eased keyframes (heel curves): smooth through every key */
-export const ease = (pts: [number, number][], x: number) => {
-  if (x <= pts[0][0]) return pts[0][1];
-  for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) {
-    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], u = (x - x0) / (x1 - x0);
-    return y0 + (y1 - y0) * (0.5 - 0.5 * Math.cos(Math.PI * u));
-  }
-  return pts[pts.length - 1][1];
-};
+const seg = (t: number, a: number, b: number) => smooth((t - a) / (b - a));
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
-// ---------------- places ----------------
-export const HOME = { x: 0, z: -23 };              // moored, port side to the quay (quay wall at z = -30)
-export const SINK = { x: 105, z: 22 };              // where she goes down, in full view of the quay
-export const KIDAT: V3 = [-60, D0, -33.4];          // the tub with the two toy boats
-export const COURT: V3 = [-150, D0, -62];           // the inquiry table (palace courtyard)
-export const MUSEUM = { x: 420, z: -72 };           // the raised ship on her cradle
+export const LADANG = 0, BENGKEL = 100, KANTOR = 200, PABRIK = 300, PETA = 400, JALAN = 500, PLAZA = 600;
 
-// ---------------- the voyage ----------------
-const P0 = [HOME.x, HOME.z], P1 = [48, -10], P2 = [SINK.x, SINK.z];
-/** departure path progress: moored until 37.4 s, under way, stopped where she sinks */
-export const pathU = (t: number) => easeOut((t - 37.4) / 19.5) * (t > 37.4 ? 1 : 0);
-const bez = (u: number) => {
-  const r = 1 - u;
-  return [r * r * P0[0] + 2 * r * u * P1[0] + u * u * P2[0], r * r * P0[1] + 2 * r * u * P1[1] + u * u * P2[1]];
-};
-const bezD = (u: number) => [2 * (1 - u) * (P1[0] - P0[0]) + 2 * u * (P2[0] - P1[0]), 2 * (1 - u) * (P1[1] - P0[1]) + 2 * u * (P2[1] - P1[1])];
-/** the stability test: 30 sailors run abreast port <-> starboard; the hull answers a beat later, bigger every run */
-export const RUNS: [number, number][] = [[26.55, 1], [27.6, -1], [28.75, 1], [29.95, -1], [31.0, 1], [31.95, -1]]; // start time, target side (+1 = starboard)
-export const RUN_DUR = 0.75, STOP_T = 32.62;
-const TEST_HEEL: [number, number][] = [[26.6, 0], [27.45, -0.05], [28.5, 0.08], [29.7, -0.12], [30.9, 0.19], [31.75, -0.24], [32.65, 0.27],
-  [33.45, -0.15], [34.2, 0.08], [34.9, -0.035], [35.6, 0]];
-/** the voyage heel (+ = port side down): salute, gust 1 (46.68), back up (50.28), gust 2 (51.22), flooding, settling */
-const VOY_HEEL: [number, number][] = [[44.0, 0.0], [46.55, 0.01], [47.85, 0.3], [48.7, 0.27], [50.2, 0.03], [51.2, 0.05], [52.5, 0.52],
-  [54.2, 0.62], [55.6, 0.78], [57.2, 0.55], [58.9, 0.22], [62, 0.2]];
-export const SINK_T0 = 55.4, SINK_T1 = 59.0, SUNK = 28;
-export const sinkAt = (t: number) => SUNK * smooth((t - SINK_T0) / (SINK_T1 - SINK_T0)) ** 1.25;
-export const GUST1 = 46.68, GUST2 = 51.22, SALUTE = [45.0, 45.17, 45.34, 45.51, 45.68];
-export const FLOOD_T = 52.25;
-
-export type ShipPose = ShipState & { hidden?: boolean; bare?: boolean };
-const sunkPose = (t: number): ShipPose => {
-  const d = bezD(1), yaw = -Math.atan2(d[1], d[0]);
-  return { x: SINK.x, z: SINK.z, yaw, heel: 0.2, sink: SUNK, ports: 1, guns: 1, sails: 1, billow: 0.12, t };
-};
-export const shipAt = (id: number, t: number): ShipPose => {
-  const moored: ShipPose = { x: HOME.x, z: HOME.z, yaw: 0, heel: 0.006 * Math.sin(t * 0.9), sink: 0, ports: 0, guns: 0, sails: 0, billow: 0, t };
-  if (id <= 5) {
-    const ports = id === 3 ? smooth((t - 7.08) / 0.9) : id > 3 ? 1 : 0, guns = id === 3 ? smooth((t - 7.55) / 0.9) : id > 3 ? 1 : 0;
-    return { ...moored, ports, guns };
-  }
-  if (id === 6) return sunkPose(t);
-  if (id >= 7 && id <= 10) return { ...moored, heel: ease(TEST_HEEL, t) };
-  if (id >= 11 && id <= 17) {
-    const u = pathU(t), [x, z] = bez(u), d = bezD(Math.max(0.001, u)), yaw = -Math.atan2(d[1], d[0]) * smooth(u / 0.18);
-    const gust = Math.max(0, 1 - Math.abs(t - 47.3) / 1.2) + Math.max(0, 1 - Math.abs(t - 51.8) / 1.3);
-    return { x, z, yaw, heel: t < 44 ? 0.006 * Math.sin(t * 0.9) : ease(VOY_HEEL, t), sink: sinkAt(t), ports: smooth((t - 43.9) / 0.6), guns: smooth((t - 44.1) / 0.6),
-      sails: smooth((t - 35.8) / 2.4), billow: smooth((t - 37) / 2) * (0.55 + 0.45 * gust), t }; // unfurl 35.8-38.2 s, set for the voyage
-  }
-  if (id === 20) {
-    const p = sunkPose(t);
-    return { ...p, heel: 0.04, sink: SUNK - (SUNK - 2.6) * smooth((t - 78.3) / 2.6), ports: 0, guns: 0, sails: 0, tops: false, bare: true };
-  }
-  return { ...moored, hidden: true };
-};
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, "YXZ"), _v = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
-/** world position of a point given in ship-local metres (x bow, y up from the waterline, z starboard) */
-export const onShip = (s: ShipState, l: V3): V3 => {
-  _e.set(-s.heel, s.yaw, s.pitch ?? 0, "YXZ");
-  _m.compose(_v.set(s.x, -s.sink, s.z), _q.setFromEuler(_e), _one);
-  const p = new THREE.Vector3(...l).applyMatrix4(_m);
-  return [p.x, p.y, p.z];
-};
-/** the same point on the ship without heel (cameras that ride the quay, not the roll) */
-export const onShipLevel = (s: ShipState, l: V3): V3 => onShip({ ...s, heel: 0, pitch: 0 }, l);
-
-// ---------------- shots ----------------
 export type Light = "day" | "golden";
-export type Crowd = "none" | "king" | "wreck" | "deck" | "admiral" | "quay" | "kid" | "court" | "raise" | "museum";
+export type Crowd = string;
 export type ShotDef = { id: number; a: number; b: number; light: Light; crowd: Crowd; tau: (t: number) => number };
 const T0 = (t: number) => t;
+// 1 hook jalan | 2-3 ladang+Ferrari merah | 4-5 bengkel kopling | 6-7 kantor Enzo |
+// 8 lelucon traktor/pabrik | 9-10 dua pabrik + insinyur pindah | 11 350 GT keluar |
+// 12 Miura 110 cm | 13 Miura melesat + banteng | 14-15 plaza logo banteng golden
 export const SHOTS: ShotDef[] = [
-  { id: 1, a: 0, b: 148, light: "day", crowd: "none", tau: T0 },        // hook: lion figurehead -> broadside "paling megah"
-  { id: 2, a: 148, b: 203, light: "day", crowd: "none", tau: T0 },      // "Vasa": establishing aerial
-  { id: 3, a: 203, b: 262, light: "day", crowd: "none", tau: T0 },      // "64 meriam": ports open, guns run out
-  { id: 4, a: 262, b: 320, light: "day", crowd: "none", tau: T0 },      // "500 patung ukiran": the stern
-  { id: 5, a: 320, b: 499, light: "day", crowd: "king", tau: T0 },      // the proud king, envoys; "Tapi ironisnya"
-  { id: 6, a: 499, b: 632, light: "day", crowd: "wreck", tau: T0 },     // flash-forward: masts out of the water
-  { id: 7, a: 632, b: 795, light: "day", crowd: "deck", tau: T0 },      // the admiral, the crew lined up
-  { id: 8, a: 795, b: 890, light: "day", crowd: "deck", tau: T0 },      // the crew runs across the deck
-  { id: 9, a: 890, b: 978, light: "day", crowd: "deck", tau: T0 },      // bow-on: she rolls like a metronome
-  { id: 10, a: 978, b: 1100, light: "day", crowd: "admiral", tau: T0 }, // stop! ... sail anyway
-  { id: 11, a: 1100, b: 1325, light: "day", crowd: "quay", tau: T0 },   // 10 August 1628, thousands on the quay
-  { id: 12, a: 1325, b: 1395, light: "day", crowd: "quay", tau: T0 },   // salute
-  { id: 13, a: 1395, b: 1465, light: "day", crowd: "quay", tau: T0 },   // gust 1: she heels
-  { id: 14, a: 1465, b: 1545, light: "day", crowd: "quay", tau: T0 },   // back upright; the crowd breathes
-  { id: 15, a: 1545, b: 1650, light: "day", crowd: "quay", tau: T0 },   // gust 2: water through the gunports
-  { id: 16, a: 1650, b: 1765, light: "day", crowd: "quay", tau: T0 },   // she goes down
-  { id: 17, a: 1765, b: 1810, light: "day", crowd: "quay", tau: T0 },   // in front of everyone
-  { id: 18, a: 1810, b: 2085, light: "day", crowd: "kid", tau: T0 },    // the kid and two toy boats
-  { id: 19, a: 2085, b: 2320, light: "golden", crowd: "court", tau: T0 }, // the inquiry
-  { id: 20, a: 2320, b: 2440, light: "day", crowd: "raise", tau: T0 },  // 1961: raised almost whole
-  { id: 21, a: 2440, b: TOTAL, light: "day", crowd: "museum", tau: T0 }, // millions of visitors
+  { id: 1, a: 0, b: 108, light: "day", crowd: "hook", tau: T0 },
+  { id: 2, a: 108, b: 285, light: "day", crowd: "ladang", tau: T0 },
+  { id: 3, a: 285, b: 496, light: "day", crowd: "ladang2", tau: T0 },
+  { id: 4, a: 496, b: 618, light: "day", crowd: "bengkel", tau: T0 },
+  { id: 5, a: 618, b: 829, light: "day", crowd: "bengkel2", tau: T0 },
+  { id: 6, a: 829, b: 971, light: "day", crowd: "kantorWait", tau: T0 },
+  { id: 7, a: 971, b: 1204, light: "day", crowd: "kantor", tau: T0 },
+  { id: 8, a: 1204, b: 1365, light: "day", crowd: "joke", tau: T0 },
+  { id: 9, a: 1365, b: 1646, light: "day", crowd: "peta", tau: T0 },
+  { id: 10, a: 1646, b: 1863, light: "day", crowd: "peta2", tau: T0 },
+  { id: 11, a: 1863, b: 1994, light: "day", crowd: "gt350", tau: T0 },
+  { id: 12, a: 1994, b: 2189, light: "day", crowd: "miura", tau: T0 },
+  { id: 13, a: 2189, b: 2342, light: "day", crowd: "miuraRun", tau: T0 },
+  { id: 14, a: 2342, b: 2561, light: "golden", crowd: "plaza", tau: T0 },
+  { id: 15, a: 2561, b: TOTAL, light: "golden", crowd: "plaza2", tau: T0 },
 ];
-/** crossfades (frames) at place/time changes; a white 4-frame flash after the hook */
-export const XFADE: Record<number, number> = { 7: 10, 11: 10, 18: 10, 19: 12, 20: 12, 21: 12 };
-export const FLASH_AT = 146;
+export const XFADE: Record<number, number> = { 4: 10, 6: 10, 8: 10, 9: 12, 11: 10, 12: 10, 14: 12 };
+export const FLASH_AT = 98; // kilat putih tepat setelah "dihina" (3,23 dtk)
 
 export const shotAt = (f: number) => SHOTS.find((s) => f >= s.a && f < s.b) ?? SHOTS[SHOTS.length - 1];
 export const layersAt = (f: number): { id: number; alpha: number }[] => {
@@ -136,6 +53,65 @@ export const layersAt = (f: number): { id: number; alpha: number }[] => {
     if (x && f >= s.a - x / 2 && f < s.a + x / 2) return [{ id: s.id - 1, alpha: 1 }, { id: s.id, alpha: (f - (s.a - x / 2) + 1) / (x + 1) }];
   }
   return [{ id: shotAt(f).id, alpha: 1 }];
+};
+
+// ---------------- kendaraan / benda bergerak (pose murni dari t) ----------------
+// Roda menyatu dengan bodi (Batch merged) -> tidak berputar pisah; gerak dijual lewat
+// translasi + bob/pitch halus + debu + kamera tracking.
+export type DynPose = { x: number; y: number; z: number; yaw: number; pitch?: number; roll?: number; scale?: number };
+const bob = (t: number, a = 0.02, hz = 7) => Math.abs(Math.sin(t * hz)) * a;
+export const dynPose = (name: string, t: number): DynPose | null => {
+  switch (name) {
+    case "tractorLadang": {
+      const u = (t % 26) / 26, tri = u < 0.5 ? u * 2 : 2 - u * 2;
+      return { x: LADANG - 7 + tri * 14, y: bob(t, 0.03, 6), z: -3.4, yaw: u < 0.5 ? 0.06 : Math.PI - 0.06, pitch: Math.sin(t * 6) * 0.012 };
+    }
+    case "classicLadang": {
+      const k = seg(t, 12.2, 14.6);
+      return { x: lerp(LADANG + 10.5, LADANG + 2.75, k), y: bob(t, 0.015, 9) * (1 - k), z: 0.85, yaw: Math.PI + 0.1, pitch: Math.sin(t * 9) * 0.01 * (1 - k) };
+    }
+    case "classicBengkel": {
+      const shake = t < 20.4 ? 1 : Math.max(0, 1 - (t - 20.4) / 0.8);
+      const y = lerp(0.82, 0.12, seg(t, 20.6, 22.2));
+      return { x: BENGKEL + 0.7 + Math.sin(t * 47) * 0.02 * shake, y: y + Math.abs(Math.sin(t * 31)) * 0.03 * shake,
+        z: -0.9, yaw: 0.14, roll: Math.sin(t * 39) * 0.014 * shake, pitch: Math.sin(t * 43) * 0.01 * shake };
+    }
+    case "tractorPabrik": {
+      if (t > 45.6) return { x: PABRIK - 7.8, y: 0, z: 2.5, yaw: -0.08 };
+      const k = seg(t, 40.0, 45.4);
+      return { x: lerp(PABRIK - 3.6, PABRIK + 0.4, k), y: bob(t, 0.035, 5.5), z: 2.5, yaw: -0.08, pitch: Math.sin(t * 5.5) * 0.014 };
+    }
+    case "gt350": {
+      const k = seg(t, 62.3, 66.3);
+      return { x: lerp(PABRIK - 6.5, PABRIK + 4.6, k), y: bob(t, 0.012, 10) * (k > 0 && k < 1 ? 1 : 0), z: 0.7, yaw: -0.05 };
+    }
+    case "miuraJalan": {
+      if (t < 4) { const k = seg(t, 1.35, 2.95); return { x: lerp(JALAN - 8.5, JALAN + 8.5, k), y: 0, z: -1.0, yaw: 0.03, pitch: -0.012 }; }
+      if (t < 72.9) return { x: JALAN + 0.55, y: 0, z: -0.25, yaw: -0.16 };
+      const k = seg(t, 73.2, 77.6); return { x: lerp(JALAN - 7.5, JALAN + 9.5, k), y: bob(t, 0.01, 12), z: 0.35, yaw: 0.02, pitch: -0.014 };
+    }
+    case "tractorJalan": return { x: JALAN - 3.4, y: bob(t, 0.012, 4), z: 2.7, yaw: 0.5 };
+    case "miuraPlaza": {
+      const k = seg(t, 88.35, 90.05);
+      return { x: lerp(PLAZA + 2.0, PLAZA + 12.5, k), y: bob(t, 0.01, 12) * (k > 0 && k < 1 ? 1 : 0), z: 0.1 - k * 0.8, yaw: -0.32 + k * 0.3, pitch: -0.014 * k };
+    }
+    case "tractorPlaza": return { x: PLAZA - 2.6, y: 0, z: 0.9, yaw: 0.45 };
+    case "craneArm": return { x: PABRIK + 6.4, y: 7.6, z: -6.5, yaw: Math.sin(t * 0.35) * 0.55 };
+    default: {
+      if (name.startsWith("lineCar")) {
+        const i = Number(name.slice(7)) || 0;
+        const u = ((t * 0.55 + i * 4.6) % 13.8) - 6.9;
+        return { x: PABRIK + u, y: 0.32, z: -3.9, yaw: 0, scale: 0.82 };
+      }
+      if (name.startsWith("bird")) {
+        const i = Number(name.slice(4)) || 0;
+        const base = [LADANG, PABRIK, JALAN, PLAZA][i % 4];
+        const u = ((t * (0.9 + (i % 3) * 0.25) + i * 7.3) % 34) - 17;
+        return { x: base + u, y: 7.5 + (i % 3) * 1.3 + Math.sin(t * 2.2 + i) * 0.35, z: -13 - (i % 4) * 2.5, yaw: Math.PI / 2, roll: Math.sin(t * 9 + i * 2) * 0.5 };
+      }
+      return null;
+    }
+  }
 };
 
 // ---------------- camera ----------------
@@ -147,7 +123,7 @@ const mixC = (a: Cam, b: Cam, k: number): Cam => ({
   pos: a.pos.map((v, i) => v + (b.pos[i] - v) * k) as V3, look: a.look.map((v, i) => v + (b.look[i] - v) * k) as V3,
   fov: a.fov + (b.fov - a.fov) * k, roll: a.roll + (b.roll - a.roll) * k,
 });
-const full = (c: Shot): Cam => ({ fov: 36, roll: 0, ...c });
+const full = (c: Shot): Cam => ({ fov: 44, roll: 0, ...c });
 const run = (keys: Key[], f: number) => {
   let cur = full(keys[0].s(f));
   for (let i = 1; i < keys.length; i++) {
@@ -157,148 +133,79 @@ const run = (keys: Key[], f: number) => {
   }
   return cur;
 };
-const T = (f: number) => f / FPS;
-const pushK = (f: number, f0: number, rate: number, punch = 0, n = 35) => {
-  const x = Math.max(0, f - f0);
-  let s = rate * x;
-  if (punch > rate) for (let i = 0; i < Math.min(x, n); i++) s += (punch - rate) * Math.max(0, Math.min(1, (i + 0.5) / 8, (n - i - 0.5) / 8));
-  return Math.exp(-s);
-};
+const pushK = (f: number, f0: number, rate: number, punch = 0, punchDur = 30) =>
+  Math.exp(-rate * Math.max(0, f - f0) - punch * Math.min(punchDur, Math.max(0, f - f0)));
 const dolly = (pos: V3, look: V3, k: number, rest: Partial<Cam> = {}): Shot =>
   ({ pos: [look[0] + (pos[0] - look[0]) * k, look[1] + (pos[1] - look[1]) * k, look[2] + (pos[2] - look[2]) * k], look, ...rest });
-const zoom = (pos: V3, look: V3, fov: number, k: number, rest: Partial<Cam> = {}): Shot =>
-  ({ pos, look, fov: (360 / Math.PI) * Math.atan(Math.tan((fov * Math.PI) / 360) * k), ...rest });
-const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const H = (x: number, y: number, z: number): V3 => [HOME.x + x, y, HOME.z + z]; // moored-ship local -> world (no heel)
-const shipC = (id: number, f: number) => shipAt(id, T(f));
-const shipMid = (id: number, f: number, y = 8): V3 => { const s = shipC(id, f); return [s.x, y - s.sink, s.z]; };
-
-// characters' spots (shared with cast.ts)
-export const KING_AT: V3 = [3.6, D0, -33.2];
-export const ENVOYS: V3[] = [[1.5, D0, -34.0], [6.0, D0, -34.4]];
-export const ADMIRAL_L: V3 = [-8.6, QUARTER_DECK, 0.6]; // on the quarterdeck edge, ship-local
-export const COURT_KING: V3 = [COURT[0] + 4.2, D0, COURT[2] + 3.2];
-export const CHAIR_AT: V3 = [COURT[0] - 3.2, D0, COURT[2] - 0.9];
 
 const CAMS: Record<number, Key[]> = {
-  1: [
-    { f: 0, s: (f) => dolly(H(31.5, 7.2, 7.4), H(25.6, 8.5, 0), pushK(f, 0, 0.0025), { fov: 30, roll: -0.03 }) },
-    { f: 78, cut: true, s: (f) => dolly(H(14, 1.5, 21), H(-1.5, 14, 0), pushK(f, 78, 0.0022), { fov: 44, roll: 0.035 }) }, // "paling megah"
-  ],
-  2: [{ f: 146, s: (f) => zoom([62, 30, 62], H(2, 9, 0), 36, pushK(f, 146, 0.0025)) }],
-  3: [
-    { f: 203, s: (f) => dolly(H(1.5 + 0.03 * (f - 203), 3.9, 12.5), H(1.0 + 0.03 * (f - 203), 3.6, 5.6), pushK(f, 203, 0.002), { fov: 38 }) },
-    { f: 214, dur: 30, s: (f) => dolly(H(3.2 + 0.03 * (f - 203), 3.7, 11.6), H(2.4 + 0.03 * (f - 203), 3.4, 5.6), pushK(f, 214, 0.0025, 0.005, 30), { fov: 38, roll: -0.04 }) }, // "64 meriam"
-  ],
-  4: [
-    { f: 262, s: (f) => dolly(H(-38, 8.5, -9), H(-23, 10, 0), pushK(f, 262, 0.0025), { fov: 34, roll: 0.03 }) },
-    { f: 286, dur: 30, s: (f) => dolly(H(-35, 12, -6), H(-23, 14.2, 0), pushK(f, 286, 0.0028), { fov: 30, roll: -0.03 }) },
-  ],
-  5: [
-    { f: 320, s: (f) => dolly(add(KING_AT, [2.4, 1.6, -5.4]), add(KING_AT, [-0.2, 1.55, 0]), pushK(f, 320, 0.0022), { fov: 32 }) },
-    { f: 390, dur: 26, s: (f) => dolly(add(KING_AT, [3.4, 1.8, -7.6]), add(KING_AT, [-0.4, 1.4, -0.4]), pushK(f, 390, 0.002), { fov: 32, roll: 0.03 }) }, // "seluruh Eropa"
-    { f: 438, cut: true, s: (f) => dolly(add(KING_AT, [1.2, 1.75, -2.6]), add(KING_AT, [0, 1.75, 0]), pushK(f, 438, 0.002, 0.006, 32), { fov: 30, roll: -0.04 }) }, // "Tapi ironisnya"
-  ],
-  6: [
-    { f: 499, s: (f) => dolly([SINK.x + 36, 2.4, SINK.z - 14], [SINK.x, 7.5, SINK.z], pushK(f, 499, 0.0018), { fov: 32, roll: 0.03 }) },
-    { f: 560, dur: 30, s: (f) => { const p = onShip(shipC(6, f), [2.3, 35.9, -5.4]); return dolly([p[0] + 5.6, p[1] - 0.7, p[2] - 3.9], [p[0], p[1] + 0.2, p[2]], pushK(f, 560, 0.002), { fov: 30, roll: -0.03 }); } }, // "20 menit"
-  ],
-  7: [
-    { f: 627, s: (f) => dolly(H(-3.4, 8.6, 2.2), H(-8.6, 11.4, 0.6), pushK(f, 627, 0.0022), { fov: 34 }) },
-    { f: 725, cut: true, s: (f) => dolly(H(-9.0, 11.8, 3.6), H(3.0, 7.2, -1.6), pushK(f, 725, 0.0022), { fov: 40 }) }, // "Dalam sebuah pengujian" (revisi: lebih dekat)
-  ],
-  8: [{ f: 795, s: (f) => dolly(H(-6.2, 9.8, 3.4), H(4, 7.3, -0.6), pushK(f, 795, 0.0015), { fov: 38 }) }],
-  9: [{ f: 890, s: (f) => zoom(H(62, 7.5, 0.5), H(0, 15, 0), 34, pushK(f, 890, 0.002, 0.004, 30)) }], // "begitu hebat"
-  10: [
-    { f: 978, s: (f) => dolly(H(-3.6, 8.7, 2.4), H(-8.6, 11.5, 0.6), pushK(f, 978, 0.002), { fov: 34, roll: 0.04 }) },
-    { f: 1043, cut: true, s: (f) => dolly(H(-4.6, 9.0, 3.2), H(-8.6, 11.3, 0.6), pushK(f, 1043, 0.0022), { fov: 36 }) }, // "Namun"
-    { f: 1077, dur: 22, s: (f) => dolly(H(-5.6, 10.4, 2.4), H(-8.6, 11.6, 0.6), pushK(f, 1077, 0.002, 0.006, 24), { fov: 34, roll: -0.04 }) }, // "diperintahkan"
-  ],
-  11: [
-    { f: 1095, s: (f) => zoom([-20, 13, -52], [30, 4, -2], 36, pushK(f, 1095, 0.0018)) },
-    { f: 1204, cut: true, s: (f) => dolly([21, D0 + 1.4, -27.2], [21.5, D0 + 1.5, -36], pushK(f, 1204, 0.002), { fov: 36, roll: 0.03 }) }, // "ribuan orang"
-    { f: 1258, cut: true, s: (f) => ({ pos: [12, 4.5, 6], look: shipMid(11, f, 11), fov: 40, roll: -0.02 }) }, // "meninggalkan pelabuhan"
-  ],
-  12: [{ f: 1325, s: (f) => { const s = shipC(12, f); return { pos: [s.x + 6, D0 + 2.0, -32.5], look: [s.x + 3, 6, s.z], fov: 38, roll: 0.02 }; } }],
-  13: [{ f: 1395, s: (f) => dolly([SINK.x + 30, 5, SINK.z + 25], [SINK.x - 8, 10, SINK.z - 6], pushK(f, 1395, 0.0015), { fov: 36 }) }],
-  14: [
-    { f: 1465, s: (f) => dolly([SINK.x + 30, 5, SINK.z + 25], [SINK.x - 7, 10, SINK.z - 5], pushK(f, 1440, 0.0015), { fov: 36 }) },
-    { f: 1510, cut: true, s: (f) => dolly([21, D0 + 1.4, -27.2], [21.5, D0 + 1.5, -36], pushK(f, 1510, 0.002), { fov: 34 }) }, // relief on the quay
-  ],
-  15: [
-    { f: 1545, s: (f) => dolly([SINK.x + 29, 4.5, SINK.z + 24], [SINK.x - 4, 9.5, SINK.z - 3], pushK(f, 1545, 0.002), { fov: 36, roll: 0.03 }) },
-    { f: 1598, cut: true, s: (f) => { const s = shipC(15, 1598), a = onShipLevel(s, [3.5, 0, -16]), b = onShipLevel(s, [1.5, 1.8, -5.6]); return dolly([a[0], 1.4, a[2]], b, pushK(f, 1598, 0.0025), { fov: 36, roll: -0.04 }); } }, // "lubang meriam"
-  ],
-  16: [
-    { f: 1650, s: (f) => dolly([SINK.x - 48, D0 + 2.6, -34], [SINK.x - 2, 8, SINK.z], pushK(f, 1650, 0.0018), { fov: 32 }) },
-  ],
-  17: [{ f: 1765, s: (f) => dolly([21, D0 + 1.5, -27.6], [21.5, D0 + 1.6, -36], pushK(f, 1765, 0.003, 0.006, 30), { fov: 32, roll: -0.04 }) }],
-  18: [
-    { f: 1805, s: (f) => dolly(add(KIDAT, [0.5, 1.15, 3.6]), add(KIDAT, [0, 0.7, -0.4]), pushK(f, 1805, 0.0018), { fov: 34 }) },
-    { f: 1902, cut: true, s: (f) => dolly(add(KIDAT, [0.1, 0.86, 1.2]), add(KIDAT, [0, 0.64, 0.0]), pushK(f, 1902, 0.0015), { fov: 34 }) }, // "Meriam terlalu berat"
-    { f: 2008, dur: 24, s: (f) => dolly(add(KIDAT, [0.12, 0.82, 1.05]), add(KIDAT, [0.08, 0.64, 0.0]), pushK(f, 2008, 0.002), { fov: 34, roll: 0.035 }) },
-  ],
-  19: [
-    { f: 2079, s: (f) => dolly(add(COURT_KING, [0.6, 1.55, 4.4]), add(COURT_KING, [0, 1.5, 0]), pushK(f, 2079, 0.0025), { fov: 32, roll: 0.03 }) },
-    { f: 2160, cut: true, s: (f) => dolly(add(CHAIR_AT, [0.4, 1.3, 3.4]), add(CHAIR_AT, [0, 0.9, 0]), pushK(f, 2160, 0.0025), { fov: 32 }) }, // "pembuat kapal"
-    { f: 2218, cut: true, s: (f) => dolly([COURT[0] + 0.5, D0 + 2.2, COURT[2] + 9.5], [COURT[0] + 0.5, D0 + 1.2, COURT[2] + 0.5], pushK(f, 2218, 0.0022), { fov: 38 }) }, // "dan orang yang menyetujui"
-    { f: 2276, cut: true, s: (f) => dolly(add(COURT_KING, [0.3, 1.75, 2.6]), add(COURT_KING, [0, 1.72, 0]), pushK(f, 2276, 0.002, 0.007, 30), { fov: 30, roll: -0.045 }) }, // "sang Raja"
-  ],
-  20: [{ f: 2314, s: (f) => dolly([SINK.x - 36, 4.5, SINK.z - 24], [SINK.x, 3.5, SINK.z], pushK(f, 2314, 0.002), { fov: 36 }) }],
-  21: [
-    { f: 2434, s: (f) => dolly([MUSEUM.x + 13, D0 + 1.3, MUSEUM.z + 34], [MUSEUM.x + 7.5, D0 + 3.4, MUSEUM.z + 24], pushK(f, 2434, 0.002), { fov: 38 }) },
-    { f: 2548, cut: true, s: (f) => dolly([MUSEUM.x - 17, D0 + 3.0, MUSEUM.z + 28], [MUSEUM.x - 1, D0 + 8, MUSEUM.z], pushK(f, 2548, 0.0015), { fov: 40 }) }, // "Kapal perang yang gagal berlayar" (revisi: lebih dekat)
-    { f: 2600, dur: 100, s: () => ({ pos: [MUSEUM.x + 40, 26, MUSEUM.z + 50], look: [MUSEUM.x - 2, 12, MUSEUM.z], fov: 38, roll: 0 }) }, // crane out
-  ],
+  1: [{ f: 0, s: (f) => dolly([JALAN - 0.2, 1.75, 8.2], [JALAN - 0.55, 1.82, 0.4], pushK(f, 0, 0.0022, 0.004, 40), { fov: 44, roll: 0.03 }) },
+      { f: 74, dur: 20, s: (f) => dolly([JALAN + 0.3, 1.7, 7.6], [JALAN - 0.4, 1.55, 0.2], pushK(f, 74, 0.002), { fov: 43, roll: -0.035 }) }],
+  2: [{ f: 108, s: (f) => dolly([LADANG + 0.7, 2.2, 10.6], [LADANG - 0.1, 1.65, -2.0], pushK(f, 108, 0.0018), { fov: 46, roll: 0.02 }) },
+      { f: 205, dur: 34, s: (f) => dolly([LADANG - 0.4, 1.95, 9.2], [LADANG - 0.5, 1.55, -1.0], pushK(f, 205, 0.002), { fov: 45, roll: -0.025 }) }],
+  3: [{ f: 285, s: (f) => dolly([LADANG + 0.3, 1.8, 9.0], [LADANG + 0.4, 1.3, 0.1], pushK(f, 285, 0.0018), { fov: 45, roll: -0.02 }) },
+      { f: 398, cut: true, s: (f) => dolly([LADANG + 0.15, 1.7, 8.6], [LADANG + 0.45, 1.3, 0.4], pushK(f, 398, 0.0022, 0.004, 30), { fov: 43, roll: 0.03 }) }],
+  4: [{ f: 496, s: (f) => dolly([BENGKEL - 0.3, 1.7, 8.8], [BENGKEL - 0.1, 1.82, -0.9], pushK(f, 496, 0.0018), { fov: 45, roll: 0.025 }) }],
+  5: [{ f: 618, s: (f) => dolly([BENGKEL - 0.7, 1.65, 8.4], [BENGKEL - 0.5, 1.6, 0.3], pushK(f, 618, 0.0018), { fov: 44, roll: -0.02 }) },
+      { f: 718, cut: true, s: (f) => dolly([BENGKEL - 0.85, 1.55, 7.9], [BENGKEL - 1.0, 1.55, 0.9], pushK(f, 718, 0.0022, 0.004, 30), { fov: 42, roll: 0.03 }) }],
+  6: [{ f: 829, s: (f) => dolly([KANTOR - 0.7, 1.8, 8.8], [KANTOR - 0.6, 1.85, -1.2], pushK(f, 829, 0.0018), { fov: 45, roll: 0.02 }) }],
+  7: [{ f: 971, s: (f) => dolly([KANTOR - 0.35, 1.8, 8.9], [KANTOR - 0.6, 1.8, -0.4], pushK(f, 971, 0.0018), { fov: 44, roll: -0.02 }) },
+      { f: 1080, cut: true, s: (f) => dolly([KANTOR - 0.3, 1.72, 8.0], [KANTOR - 0.65, 1.75, -0.2], pushK(f, 1080, 0.002, 0.005, 34), { fov: 42, roll: 0.045 }) }],
+  8: [{ f: 1204, s: (f) => { const cx = PABRIK - 3.4 + seg(f / FPS, 40.0, 45.4) * 4.0;
+          return dolly([cx + 1.7, 1.7, 9.2], [cx + 0.5, 1.55, 2.3], pushK(f, 1204, 0.0016), { fov: 44, roll: 0.02 }); } },
+      { f: 1280, dur: 66, s: (f) => dolly([PABRIK + 0.7, 3.5, 15.8], [PABRIK + 0.2, 2.7, -3.2], pushK(f, 1280, 0.0012), { fov: 47, roll: -0.02 }) }],
+  9: [{ f: 1365, s: (f) => dolly([PETA + 0.2, 3.0, 13.8], [PETA, 2.1, -4.0], pushK(f, 1365, 0.0014), { fov: 48, roll: 0.018 }) },
+      { f: 1502, cut: true, s: (f) => dolly([PETA - 0.5, 2.0, 10.2], [PETA + 0.2, 1.6, -1.0], pushK(f, 1502, 0.002), { fov: 45, roll: -0.028 }) },
+      { f: 1592, dur: 36, s: (f) => dolly([PETA + 0.8, 2.7, 12.8], [PETA + 0.3, 2.0, -3.2], pushK(f, 1592, 0.0014), { fov: 47, roll: 0.02 }) }],
+  10: [{ f: 1646, s: (f) => dolly([PETA - 1.2, 2.0, 10.8], [PETA - 0.4, 1.55, -1.0], pushK(f, 1646, 0.0016), { fov: 46, roll: -0.02 }) },
+       { f: 1772, dur: 44, s: (f) => dolly([PETA + 1.8, 2.0, 10.6], [PETA + 1.3, 1.55, -1.0], pushK(f, 1772, 0.0016), { fov: 46, roll: 0.025 }) }],
+  11: [{ f: 1863, s: (f) => dolly([PABRIK - 1.0, 2.0, 11.8], [PABRIK - 0.5, 1.65, -2.4], pushK(f, 1863, 0.0015), { fov: 46, roll: 0.02 }) },
+       { f: 1932, dur: 40, s: (f) => dolly([PABRIK + 2.2, 1.9, 11.2], [PABRIK + 1.9, 1.5, -1.6], pushK(f, 1932, 0.0018), { fov: 45, roll: -0.025 }) }],
+  12: [{ f: 1994, s: (f) => dolly([JALAN + 0.2, 1.65, 9.6], [JALAN + 0.05, 1.1, -0.2], pushK(f, 1994, 0.0018), { fov: 45, roll: -0.02 }) },
+       { f: 2096, cut: true, s: (f) => dolly([JALAN - 0.25, 1.55, 8.9], [JALAN - 0.1, 1.05, 0.1], pushK(f, 2096, 0.002, 0.004, 30), { fov: 43, roll: 0.03 }) }],
+  13: [{ f: 2189, s: (f) => {
+          const t = f / FPS, k = seg(t, 73.2, 77.6), cx = lerp(JALAN - 3.4, JALAN + 3.6, k);
+          return dolly([cx, 1.7, 9.4], [cx + 0.5, 1.05, -0.6], pushK(f, 2189, 0.0012), { fov: 46, roll: -0.025 });
+        } }],
+  14: [{ f: 2342, s: (f) => dolly([PLAZA + 0.1, 2.3, 11.6], [PLAZA, 2.5, -2.4], pushK(f, 2342, 0.0015), { fov: 46, roll: 0.02 }) },
+       { f: 2448, cut: true, s: (f) => dolly([PLAZA - 0.6, 2.0, 9.8], [PLAZA - 0.3, 2.2, -1.6], pushK(f, 2448, 0.0018, 0.003, 30), { fov: 45, roll: -0.028 }) }],
+  15: [{ f: 2561, s: (f) => dolly([PLAZA - 0.2, 2.0, 10.2], [PLAZA - 0.1, 2.0, -0.6], pushK(f, 2561, 0.0016), { fov: 45, roll: 0.025 }) },
+       { f: 2646, dur: 52, s: (f) => dolly([PLAZA + 0.5, 3.8, 14.6], [PLAZA + 0.4, 2.5, -2.6], pushK(f, 2646, 0.001), { fov: 47, roll: -0.015 }) }],
 };
 
-// impact kicks: salute booms, gusts, the water, the sinking, the toy boat flip
-const KICKS: [number, number][] = [[45.0, 0.5], [45.34, 0.5], [45.68, 0.5], [47.6, 0.7], [52.3, 1.0], [56.2, 0.8], [68.0, 0.6], [32.7, 0.6]];
+const KICKS: [number, number][] = [[2.95, 0.5], [14.55, 0.35], [20.45, 0.6], [36.05, 0.55], [42.72, 0.5], [66.3, 0.4], [77.6, 0.45], [88.35, 0.5]];
 export const kickAt = (t: number) => {
-  let a = 0;
-  for (const [t0, g] of KICKS) {
-    const n = Math.floor((t - t0) * FPS + 1e-6);
-    if (n >= 0 && n < 7) a += g * (n % 2 ? -1 : 1) * (1 - n / 7) ** 1.5;
+  let s = 0;
+  for (const [kt, amp] of KICKS) {
+    const f = Math.round((t - kt) * FPS);
+    if (f >= 0 && f < 7) s += amp * (f % 2 ? -1 : 1) * (1 - f / 7);
   }
-  return a;
+  return s * 0.012;
 };
 export const camAt = (id: number, f: number): Cam => {
-  const c = run(CAMS[id], f), a = kickAt(T(f));
-  if (!a) return c;
-  const d: V3 = [c.look[0] - c.pos[0], c.look[1] - c.pos[1], c.look[2] - c.pos[2]];
-  const L = Math.hypot(...d), h = Math.hypot(d[0], d[2]) || 1;
-  const m = (3 / (360 * FH / Math.min(FW, FH))) * Math.tan((c.fov * Math.PI) / 360) * L * a; // ~3 px x a at 720p short side
-  return { ...c, look: [c.look[0] - (d[2] / h) * m, c.look[1] + 0.6 * m, c.look[2] + (d[0] / h) * m], roll: c.roll + a * 0.004 };
+  const c = run(CAMS[id], f), k = kickAt(f / FPS);
+  if (k) { c.pos = [c.pos[0] + k, c.pos[1] + Math.abs(k) * 0.7, c.pos[2]]; c.roll += k * 0.6; }
+  return c;
 };
 
 // ---------------- lens ----------------
 export type Dof = { f: number; dur?: number; cInf: number; focus?: (f: number) => V3 };
 export const DOF: Dof[] = [
-  { f: 0, cInf: 12 },                                                        // figurehead CU
-  { f: 78, cInf: 0 },                                                        // broadside, aerial
-  { f: 203, cInf: 8 },                                                       // gunports
-  { f: 262, cInf: 6 },                                                       // stern
-  { f: 320, cInf: 12, focus: () => [KING_AT[0], KING_AT[1] + 1.75, KING_AT[2]] }, // the king (ship soft behind him)
-  { f: 499, cInf: 4 },                                                       // wreck
-  { f: 560, cInf: 9 },                                                       // the survivor on the yard
-  { f: 627, cInf: 11 },                                                      // admiral MS
-  { f: 725, cInf: 0 },                                                       // deck wide, running, bow-on
-  { f: 978, cInf: 11 },                                                      // admiral
-  { f: 1100, cInf: 0 },                                                      // departure wide
-  { f: 1204, cInf: 10, focus: () => [21.5, D0 + 1.75, -33] },               // crowd MS
-  { f: 1258, cInf: 0 },                                                      // the voyage
-  { f: 1510, cInf: 10, focus: () => [21.5, D0 + 1.75, -33] },
-  { f: 1545, cInf: 0 },
-  { f: 1598, cInf: 7 },                                                      // gunports at the water
-  { f: 1650, cInf: 0 },
-  { f: 1765, cInf: 11, focus: () => [21.5, D0 + 1.75, -33] },
-  { f: 1810, cInf: 10 },                                                     // the kid
-  { f: 2085, cInf: 12 },                                                     // the court
-  { f: 2218, cInf: 6 },
-  { f: 2276, cInf: 13 },
-  { f: 2320, cInf: 0 },                                                      // raising
-  { f: 2440, cInf: 9 },                                                      // museum MS
-  { f: 2548, cInf: 0 },
+  { f: 0, cInf: 11, focus: () => [JALAN - 0.9, 1.9, 1.6] },
+  { f: 108, cInf: 7, focus: () => [LADANG - 1.2, 1.8, 1.2] },
+  { f: 285, cInf: 9, focus: () => [LADANG - 0.6, 1.7, 1.0] },
+  { f: 496, cInf: 9, focus: () => [BENGKEL + 0.7, 1.6, -0.9] },
+  { f: 618, cInf: 11, focus: () => [BENGKEL - 1.4, 1.6, 1.4] },
+  { f: 829, cInf: 9, focus: () => [KANTOR - 1.7, 1.7, 1.8] },
+  { f: 971, cInf: 11, focus: () => [KANTOR + 0.4, 1.9, -0.6] },
+  { f: 1204, cInf: 9, focus: (f) => [PABRIK - 3.4 + seg(f / FPS, 40, 45.4) * 4, 1.9, 2.5] },
+  { f: 1365, cInf: 5, focus: () => [PETA, 1.8, 2.4] },
+  { f: 1646, cInf: 7, focus: () => [PETA, 1.7, 0.8] },
+  { f: 1863, cInf: 7, focus: (f) => [PABRIK - 6.5 + seg(f / FPS, 62.3, 66.3) * 11.1, 1.1, 0.7] },
+  { f: 1994, cInf: 10, focus: () => [JALAN - 0.9, 1.5, 0.6] },
+  { f: 2189, cInf: 6, focus: (f) => [JALAN - 7.5 + seg(f / FPS, 73.2, 77.6) * 17, 0.9, 0.35] },
+  { f: 2342, cInf: 8, focus: () => [PLAZA - 0.7, 1.9, 1.8] },
+  { f: 2561, cInf: 9, focus: () => [PLAZA - 0.7, 1.9, 1.8] },
 ];
 export const dofAt = (f: number) => {
   let i = 0; while (i + 1 < DOF.length && f >= DOF[i + 1].f) i++;
@@ -308,4 +215,3 @@ export const dofAt = (f: number) => {
 };
 export type Fg = { a: number; b: number; kit: string; pos: V3; s?: number; yaw?: number };
 export const FOREGROUND: Fg[] = [];
-export { MAIN_DECK, QUARTER_DECK };
