@@ -28,7 +28,8 @@ tekstur granular varispeed terbatas (grain acak, bukan loop mentah);
 bila tidak ada, soundtrack tetap jalan penuh sintetis. Soft-clip tanh
 + normalisasi puncak -1 dBFS, tanpa clipping.
 """
-import glob, math, os, random, struct, subprocess, wave
+import glob, hashlib, math, os, random, struct, subprocess, wave
+AUDIO_VERSION = 'v3-opening-keras-2026-12-31'
 
 SR, DUR = 44100, 27.0
 OPEN = 7.0  # opening warm-up; balapan asli mulai di detik 7
@@ -101,8 +102,8 @@ for _n in range(0, N, 64):
 DOWNSHIFTS = [OPEN + 18.85, OPEN + 19.35]
 FLYBY = [OPEN + 5.4, OPEN + 12.2, OPEN + 17.2]          # pergantian shot flyby kamera
 # gain + keteredaman per shot kamera scene.js (aerial = jauh/teredam)
-SHOTS = [(0.0, 0.85, 1.0), (2.6, 1.12, 1.0), (4.2, 1.08, 1.0),
-         (5.8, 1.10, 1.0), (OPEN + 0.0, 1.00, 1.0), (OPEN + 2.8, 0.96, 1.0),
+SHOTS = [(0.0, 0.55, 1.0), (2.6, 1.45, 1.0), (4.2, 1.35, 1.0),
+         (5.8, 1.30, 1.0), (OPEN + 0.0, 1.00, 1.0), (OPEN + 2.8, 0.96, 1.0),
          (OPEN + 5.4, 1.06, 1.0), (OPEN + 8.0, 0.96, 1.0),
          (OPEN + 10.2, 0.58, 0.35), (OPEN + 12.2, 1.16, 1.0),
          (OPEN + 14.6, 1.06, 1.0), (OPEN + 17.2, 1.02, 1.0)]
@@ -117,13 +118,13 @@ def rpm_load(t):
         return 0.0, 0.0
     if t < 3.00:   # ignition: crank sputter lalu menyala
         k = (t - 2.60) / 0.40
-        return 240 + 90 * math.sin(t * 47) + 2600 * k * k, 0.15 + 0.5 * k
+        return 240 + 90 * math.sin(t * 47) + 3200 * k * k, 0.35 + 0.65 * k
     if t < 3.60:   # flare turun ke idle dalam lopey
         k = (t - 3.00) / 0.60
-        return 920 + 1900 * math.exp(-k * 4.0), 0.50 - 0.32 * k
+        return 880 + 2600 * math.exp(-k * 4.0), 0.72 - 0.34 * k
     if t < OPEN:   # idle + warm-up revs makin agresif + final rev
         rpm = 920 + 75 * math.sin(t * 19.5) + 40 * math.sin(t * 7.3)
-        load = 0.18
+        load = 0.34
         for c, amp, w in [(3.9, 2600, 0.16), (4.5, 3800, 0.18),
                           (5.1, 4800, 0.20), (6.1, 5600, 0.42)]:
             b = math.exp(-((t - c) / w) ** 2)
@@ -238,8 +239,8 @@ for n in range(N):
                 + 0.10 * bright * math.sin(7 * p)
                 + 0.055 * bright * math.sin(9 * p + 0.7)
                 + 0.030 * bright * math.sin(13 * p))
-        sub = 0.58 * math.sin(p / 2)                  # bass dalam
-        growl = 0.20 * math.sin(p * 0.5 + 2.3 * math.sin(p))
+        sub = 0.85 * math.sin(p / 2)                  # bass dalam
+        growl = 0.34 * math.sin(p * 0.5 + 2.3 * math.sin(p))
         # noise exhaust termodulasi pulsa + intake hiss saat throttle
         nz = random.uniform(-1, 1)
         lp_exh[car] += 0.22 * (nz - lp_exh[car])
@@ -250,7 +251,7 @@ for n in range(N):
         crank_gate = 1.0
         if 2.60 <= t < 3.00:  # sputter crank: firing belum stabil
             crank_gate = 0.25 + 0.75 * max(0.0, math.sin(t * 55)) ** 3
-        eng[car] = (tone + sub + growl + 0.55 * pulse * load
+        eng[car] = (tone + sub + growl + 0.85 * pulse * load
                     + exh + hiss) * (0.16 + 0.84 * load) * cut * crank_gate \
                     * (0.0 if t < 2.60 else 1.0)
     # starter motor: whine naik + klik solenoid di awal crank
@@ -258,7 +259,7 @@ for n in range(N):
     if 2.60 <= t < 3.02:
         k = (t - 2.60) / 0.42
         sf = 330 + 260 * k
-        starter = 0.16 * math.sin(2 * math.pi * sf * t) * (1 - k)
+        starter = 0.34 * math.sin(2 * math.pi * sf * t) * (1 - k)
         if t < 2.63:
             starter += 0.5 * random.uniform(-1, 1) * (1 - (t - 2.60) / 0.03)
     # angin + ban mengikuti kecepatan
@@ -318,6 +319,7 @@ frames = [struct.pack('<hh', int(l * scale * 32767), int(r * scale * 32767))
 with wave.open('engine.wav', 'wb') as w:
     w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR)
     w.writeframes(b''.join(frames))
+print(f'AUDIO_VERSION {AUDIO_VERSION}')
 print(f'engine.wav {DUR:.3f}s peak {20 * math.log10(0.891):.1f} dBFS '
       f'RMS {20 * math.log10(rms):.1f} dBFS, shift '
       f'{[round(s, 2) for s in SHIFT_TIMES]} dtk')

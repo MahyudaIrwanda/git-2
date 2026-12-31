@@ -20,7 +20,8 @@
 // (FPS=60, durasi tetap 20 detik, timing scene berbasis waktu).
 // Bila folder proyek punya audio.py, dijalankan dan engine.wav-nya di-encode
 // ikut MP4; bila tidak ada, MP4 dibuat tanpa audio.
-import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync } from 'fs';
+import { createHash } from 'crypto';
 import { fileURLToPath } from 'url';
 import { spawn, spawnSync } from 'child_process';
 import path from 'path';
@@ -231,11 +232,16 @@ if (ENCODE) {
     '-framerate', String(FPS), '-start_number', String(START),
     '-i', path.join(framesDir, 'f%04d.jpg')];
   if (hasAudioPy) {
-    console.log('buat audio (audio.py)...');
+    const wavPath = path.join(projectDir, 'engine.wav');
+    rmSync(wavPath, { force: true });  // anti-cache: audio SELALU dibuat ulang
+    console.log('buat audio BARU (audio.py, engine.wav lama dihapus)...');
     let py = spawnSync('python', ['audio.py'], { cwd: projectDir, stdio: 'inherit' });
     if (py.error) py = spawnSync('py', ['audio.py'], { cwd: projectDir, stdio: 'inherit' });
     if (py.error || py.status !== 0) { console.error('audio.py gagal; pastikan Python terpasang'); process.exit(1); }
-    ffArgs.push('-ss', String(START / FPS), '-i', path.join(projectDir, 'engine.wav'));
+    if (!existsSync(wavPath)) { console.error('audio.py tidak menghasilkan engine.wav'); process.exit(1); }
+    const wavHash = createHash('sha256').update(readFileSync(wavPath)).digest('hex').slice(0, 12);
+    console.log(`AUDIO_BARU engine.wav hash=${wavHash} ukuran=${statSync(wavPath).size} dibuat=${statSync(wavPath).mtime.toISOString()}`);
+    ffArgs.push('-ss', String(START / FPS), '-i', wavPath);
   }
   ffArgs.push('-t', String(dur),
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18', '-preset', 'medium');
