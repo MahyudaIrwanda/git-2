@@ -5,7 +5,10 @@ import { GLTFLoader } from '../alat/vendor/GLTFLoader.js';
 // balapan 14-50 (launch, battle, challenge, photo finish ~44,5, ending).
 // Fokus mobil 85%, driver 15% (satu shot windshield 12-14, satu reaksi
 // singkat 33,5-36). Deterministik: renderFrame(t) murni fungsi waktu.
-const W = 1280, H = 720, OPEN = 14, DUR = 50;
+// Resolusi mengikuti viewport render (env WIDTH/HEIGHT di alat/render.mjs):
+// vertikal TikTok 1080x1920 (9:16) atau landscape 1280x720, scene sama.
+const W = window.innerWidth || 1280, H = window.innerHeight || 720, OPEN = 14, DUR = 50;
+const PORTRAIT = W < H;
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(W, H);
 renderer.setPixelRatio(1);
@@ -1007,6 +1010,60 @@ const camKeys = [
   [47.6, [2.85, 1.95, 7.80], [0.00, 0.60, -1.80], 55],   // rear 3/4 ending
   [50.0, [1.60, 3.60, 14.0], [0.00, 0.60, -4.50], 56],   // pull-back dramatis, mobil menjauh
 ];
+// Mode vertikal 9:16 (TikTok): bidang pandang horizontal menyempit jauh,
+// jadi kamera ditarik mundur dari titik look + FOV vertikal dilebarkan +
+// kamera diangkat sedikit agar kedua Corvette (x=+-2,15) tetap masuk frame
+// bertumpuk atas-bawah mengikuti arah jalan. Shot driver/detail ditarik
+// lebih sedikit agar tetap dekat. Landscape tidak berubah sama sekali.
+if (PORTRAIT) {
+  const driverT = [12.4, 13.6, 34.0, 35.6];
+  const detailT = [5.0, 7.0, 9.0, 10.0];
+  for (const k of camKeys) {
+    const isDriver = driverT.includes(k[0]);
+    const isDetail = detailT.includes(k[0]);
+    const scale = isDriver ? 1.12 : isDetail ? 1.22 : 1.32;
+    const lift = isDriver ? 0.0 : isDetail ? 0.10 : 0.30;
+    k[1] = k[1].map((v, j) => k[2][j] + (v - k[2][j]) * scale);
+    k[1][0] = clamp(k[1][0], -3.85, 3.85); // tetap di dalam gang
+    k[1][1] += lift;
+    if (!isDriver) k[2][1] += 0.12;
+    k[3] = Math.min(k[3] + (isDriver ? 14 : isDetail ? 18 : 26), 86);
+  }
+  // Override vertikal per keyframe (hasil QC still 9:16): shot lebar
+  // dibuat diagonal dari depan/belakang-samping agar dua mobil bertumpuk
+  // atas-bawah di frame sempit, bukan berdampingan horizontal.
+  const portraitKeys = {
+    0.0:  [[0.00, 2.60, -11.0], [0.00, 0.60, 0.00], 72],   // intro establishing
+    2.5:  [[-1.00, 0.70, -8.60], [0.00, 0.60, -0.50], 74], // low approach
+    14.6: [[-3.20, 1.30, -5.20], [0.00, 0.65, 0.00], 76],  // launch pull
+    16.2: [[-3.60, 0.80, 5.20], [0.10, 0.55, -1.60], 76],  // low road tracking
+    18.2: [[-3.85, 1.60, 2.80], [0.00, 0.65, -0.40], 76],  // side diagonal launch
+    20.2: [[1.20, 2.20, 10.5], [0.00, 0.60, -3.00], 74],   // rear chase
+    21.4: [[3.85, 2.40, 3.40], [0.00, 0.65, -0.60], 76],   // jembatan ke battle
+    22.8: [[2.20, 1.90, -8.20], [0.00, 0.70, 0.80], 76],   // wide front battle
+    25.2: [[3.50, 1.35, -6.60], [0.30, 0.65, 0.20], 76],   // front-side biru
+    27.6: [[3.90, 1.60, 3.20], [0.20, 0.65, -0.50], 76],   // side diagonal battle
+    29.6: [[2.80, 2.20, 9.60], [0.00, 0.60, -1.50], 76],   // rear 3/4 battle
+    32.0: [[-3.85, 1.10, 4.60], [-0.10, 0.60, -1.20], 76], // challenge low diagonal
+    34.0: [[-1.40, 1.45, -2.40], [1.77, 0.98, 0.05], 54],  // reaksi driver biru
+    35.6: [[-1.30, 1.50, 2.20], [1.77, 0.95, 0.02], 54],   // reaksi + gear shift
+    37.2: [[-2.40, 2.00, -10.5], [0.00, 0.70, 0.50], 76],  // pull-out wide front
+    39.4: [[3.90, 1.40, 3.00], [0.20, 0.65, -0.50], 76],   // side diagonal tegang
+    41.8: [[-3.20, 2.10, -9.80], [0.00, 0.70, -0.50], 76], // menuju finish
+    44.0: [[-3.90, 1.90, -5.60], [0.10, 0.60, -2.70], 76], // photo finish
+    45.8: [[-3.90, 1.70, 2.60], [0.00, 0.65, -0.60], 76],  // sesudah garis
+    47.6: [[2.50, 2.30, 9.40], [0.00, 0.60, -1.80], 74],   // rear 3/4 ending
+    50.0: [[1.20, 3.40, 13.0], [0.00, 0.60, -4.50], 72],   // pull-back ending
+  };
+  for (const k of camKeys) {
+    const o = portraitKeys[k[0]];
+    if (o) { k[1] = o[0].slice(); k[2] = o[1].slice(); k[3] = o[2]; }
+  }
+  // Keyframe perantara khusus vertikal: jalur challenge->reaksi driver
+  // tidak boleh menembus mobil merah / dinding gang.
+  camKeys.splice(camKeys.findIndex(k => k[0] === 34.0), 0,
+    [33.0, [-3.40, 1.50, 1.20], [0.60, 0.70, -0.30], 72]);
+}
 // Catmull-Rom non-uniform (Barry-Goldman) untuk vektor 3D / skalar.
 function crVec(p0, p1, p2, p3, t0, t1, t2, t3, t) {
   const lerp3 = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
