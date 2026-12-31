@@ -66,7 +66,7 @@ def load_sample():
             continue
         data = list(struct.unpack('<%df' % n, raw[:n * 4]))
         rms = math.sqrt(sum(x * x for x in data) / n) or 1e-6
-        return stem, [x / rms * 0.22 for x in data]
+        return stem, [x / rms * 0.30 for x in data]
     return None, None
 
 def speed(t):
@@ -294,7 +294,7 @@ if sample:
         rate = 0.62 + (rpm / 6800) * 0.95      # varispeed mengikuti RPM
         pos = random.randint(lo, max(hi, lo + 1))  # grain acak, anti-loop
         pan = random.uniform(0.35, 0.65)
-        gain = 0.55 * (0.25 + 0.75 * load)  # tekstur utama, bukan tempelan tipis
+        gain = 1.05 * (0.45 + 0.55 * load)  # tekstur utama, bukan tempelan tipis
         for i in range(grain):
             w = math.sin(math.pi * i / grain) ** 2
             idx = int(pos + i * rate)
@@ -308,18 +308,32 @@ else:
     print('Salin file unggahanmu ke D:\\ANIMASI\\animasi\\aset\\audio\\'
           'chrysalyn-aggressive-supercar-engine-throttle-revs-537640.mp3')
 
-# soft-clip + normalisasi puncak -1 dBFS
-left = [math.tanh(x * 0.60) for x in left]
-right = [math.tanh(x * 0.60) for x in right]
+# Loudness staging: normalisasi puncak saja membuat opening pelan karena
+# puncak global ada di roar balapan. Naikkan intro/ignition/rev secara
+# halus, kompres lebih kuat, baru normalisasi puncak -1 dBFS.
+def stage_gain(t):
+    pts = [(0.0, 2.0), (2.6, 2.0), (3.0, 1.65), (3.6, 1.45),
+           (5.6, 1.35), (7.0, 1.15), (10.5, 1.0), (23.5, 0.95),
+           (27.0, 1.05)]
+    for (t0, g0), (t1, g1) in zip(pts, pts[1:]):
+        if t <= t1:
+            return g0 + (g1 - g0) * smooth(t0, t1, t)
+    return pts[-1][1]
+left = [math.tanh(x * stage_gain(i / SR) * 0.62) for i, x in enumerate(left)]
+right = [math.tanh(x * stage_gain(i / SR) * 0.62) for i, x in enumerate(right)]
 peak = max(max(abs(x) for x in left), max(abs(x) for x in right), 1e-6)
 scale = 0.891 / peak
 rms = math.sqrt(sum(x * x for x in left + right) / (2 * N)) * scale
+for a, b, label in [(0,2.6,'intro'),(2.6,3.6,'ignition-idle'),(3.6,5.6,'rev'),(5.6,7,'final-rev'),(7,10.5,'akselerasi'),(10.5,23.5,'roar')]:
+    seg = left[int(a*SR):int(b*SR)] + right[int(a*SR):int(b*SR)]
+    srms = math.sqrt(sum(x*x for x in seg)/len(seg)) * scale
+    print(f'RMS {label} {a}-{b}s {20*math.log10(srms):.1f} dBFS')
 frames = [struct.pack('<hh', int(l * scale * 32767), int(r * scale * 32767))
           for l, r in zip(left, right)]
 with wave.open('engine.wav', 'wb') as w:
     w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR)
     w.writeframes(b''.join(frames))
-print('AUDIO_VERSION v4-chrysalyn-stabil-2026-12-31')
+print('AUDIO_VERSION v5-loudness-keras-2026-12-31')
 print(f'engine.wav {DUR:.3f}s peak {20 * math.log10(0.891):.1f} dBFS '
       f'RMS {20 * math.log10(rms):.1f} dBFS, shift '
       f'{[round(s, 2) for s in SHIFT_TIMES]} dtk')
