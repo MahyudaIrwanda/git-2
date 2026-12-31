@@ -1710,10 +1710,10 @@ window.renderFrame = function (t) {
   const cars = [[carRed, st.red], [carBlue, st.blue]];
 
   for (const [car, s] of cars) {
-    car.position.set(s.x, 0.02 * Math.sin(t * 31 + s.x * 5) * clamp(spd / 46, 0, 1)
-      + 0.006 * rev * Math.sin(t * 83 + s.x * 7), s.z);
-    car.rotation.set(0.012 * Math.sin(t * 23 + s.x) + 0.004 * rev * Math.sin(t * 71 + s.x), s.yaw,
-      0.03 * Math.sin(t * 17 + s.z) - s.yaw * 0.35 + 0.003 * rev * Math.sin(t * 97 + s.z));
+    car.position.set(s.x, 0.004 * Math.sin(t * 31 + s.x * 5) * clamp(spd / 46, 0, 1)
+      + 0.0015 * rev * Math.sin(t * 83 + s.x * 7), s.z); // goyangan dikurangi jauh: stabil
+    car.rotation.set(0.003 * Math.sin(t * 23 + s.x) + 0.001 * rev * Math.sin(t * 71 + s.x), s.yaw,
+      0.006 * Math.sin(t * 17 + s.z) - s.yaw * 0.35 + 0.0008 * rev * Math.sin(t * 97 + s.z));
     const spin = dist / 0.39;
     // roda GLB: node DEF-Wheel berputar mengelilingi sumbu X ruang model
     // (depan model +Z sebelum dibalik wrapper, jadi tanda + agar menggelinding maju)
@@ -1824,7 +1824,7 @@ window.renderFrame = function (t) {
   } else {
     cam = cameraAt(rt);
   }
-  const shake = clamp(spd / 46, 0, 1) * 0.05;
+  const shake = clamp(spd / 46, 0, 1) * 0.012; // kamera smooth, shake sangat halus
   camera.position.set(
     mid.x + cam.pos[0] + Math.sin(t * 39) * shake + Math.sin(t * 7.3) * shake * 0.7,
     cam.pos[1] + Math.sin(t * 47 + 2) * shake + Math.sin(t * 5.9 + 1) * shake * 0.6,
