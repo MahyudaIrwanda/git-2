@@ -1,0 +1,23 @@
+TES GTR R34 DI KOTA VEYRON — QC JUJUR
+Lisensi: GTR R34 C-West CC-BY-NC-SA-4.0 (Ddiaz Design) — TES NON-KOMERSIAL SAJA,
+  jangan masuk episode monetisasi. Suara GTR: lisensi/sumber belum jelas di file.
+Scene kota asli TIDAK diubah (kota di-keep): tes di folder terpisah tes-gtr-kota/,
+  memakai salinan scene kota (scene-gtr.js) untuk stills dan GLB kota optimized
+  (scene-lite.js) untuk paket render laptop. Rute loop 1.815 m dipertahankan.
+Skala: model mentah sangat kecil (panjang 0,047 unit), dinormalisasi x98,82 -> 4,60 m
+  (R34 asli). Di frame, mobil proporsional terhadap jalan 12 m, trotoar, dan NPC.
+Roda: 4 node bernama 3DWheel_Front/Rear_L/R ditemukan; sudut putar = jarak/0,33 m.
+  Di stills putaran roda tidak bisa dibuktikan visual (satu frame), rumusnya deterministik.
+Drift: pose hairpin sudut bodi -34 derajat vs arah jalan + asap ban sprite;
+  di still 04 terbaca dari samping tapi asapnya tipis, drift belum se-dramatis referensi film.
+Kamera: medium-close 11,9-14,9 m dari mobil, mobil besar di frame, kota/neon terbaca.
+Lighting: malam kota dipertahankan di stills; versi lite laptop sedikit lebih terang/pink
+  di dekat garage (point light pendekatan), sudah diturunkan intensitasnya.
+Audio: 5 potongan dipetakan 0-8/8-18/18-25/25-40/40-50 dtk, ternormalisasi ~-16 LUFS,
+  gabungan 50,0 dtk -15,8 LUFS TP -1,6. Sambungan antar potongan hard-cut sesuai file asli.
+Preview video lokal: TIDAK feasible di mesin Muse (tanpa GPU): stills 14-64 dtk/frame,
+  frame lite terverifikasi 42 dtk/frame (swiftshader). 50 dtk x 30fps akan berjam-jam.
+  Paket render laptop zero-install disiapkan (render-laptop.mjs + CARA-RENDER.md),
+  GPU laptop Mahyuda (angle/d3d11) yang mengerjakan; belum di-push ke git.
+Kekurangan lain: headlight glow disc terbaca sebagai bola putih kecil di frame 01;
+  NPC T-pose di trotoar (bawaan kota); fasad aset Amerika/Eropa (bawaan kota).
