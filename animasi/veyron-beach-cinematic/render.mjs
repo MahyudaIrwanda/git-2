@@ -39,7 +39,10 @@ const partsPantai = readdirSync(path.join(dir, 'assets'))
   .filter(n => n.startsWith('pantai.glb.b64.part')).sort()
   .map(n => path.join(dir, 'assets', n));
 rakitDariB64(path.join(dir, 'assets', 'pantai.glb'), partsPantai);
-rakitDariB64(path.join(dir, 'assets', 'palm.glb'), [path.join(dir, 'assets', 'palm.glb.b64')]);
+const partsPalm = readdirSync(path.join(dir, 'assets'))
+  .filter(n => n.startsWith('palm.glb.b64.part')).sort()
+  .map(n => path.join(dir, 'assets', n));
+rakitDariB64(path.join(dir, 'assets', 'palm.glb'), partsPalm);
 rakitDariB64(path.join(dir, 'audio.mp3'), [path.join(dir, 'audio.mp3.b64')]);
 const corvetteTarget = path.join(dir, 'assets', 'corvette.glb');
 if (!existsSync(corvetteTarget)) {
