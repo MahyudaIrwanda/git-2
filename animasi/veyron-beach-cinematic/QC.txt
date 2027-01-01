@@ -1,0 +1,45 @@
+QC VEYRON BEACH CINEMATIC — STILLS REVIEW VERTIKAL (1 Jan 2027)
+Format terkunci: TikTok 1080x1920 9:16, 50 detik, 60fps, 3.000 frame.
+Versi 16:9 dibatalkan sesuai koreksi Mahyuda.
+Satu Corvette merah Raka cruising jalan pantai Veyron (model Harri3D CC-BY,
+bentuk/roda/headlight asli; cat merah + lampu menyala senja).
+Kamera satu spline kontinu 11 kunci, tanpa cut: aerial wide -> side/low/rear
+tracking -> fokus laut/coastline -> side sunset -> rear -> panorama pull-back.
+Roda berputar sudut=jarak/0,35m deterministik; suspensi bob+pitch akselerasi;
+32 kelapa goyang angin; ombak animasi loop 4 detik; lampu jalan menyala.
+Kecepatan mobil 1,9 -> puncak 6,8 m/detik (detik 25) -> 3,4 di akhir;
+total jarak ~230 m menyusuri kurva jalan 300 m.
+
+AUDIO (audio.wav, 50,0 detik, 48kHz stereo, peak -1 dB)
+Basis mobil_50s solusi Mahyuda (phase-synchronous) dipertahankan utuh,
+ditambah ambience pantai sintetis: ombak swell 4 detik sinkron animasi
+ombak + angin/daun kelapa, -18 dB di bawah RMS engine, fade 2 detik.
+Tanpa dialog/narasi. Batas jujur: envelope rev/shift mengikuti audio
+mobil_50s aslinya (dibuat untuk balapan 50 detik), bukan di-resintesis
+per kecepatan cruising storyboard; sinkron kasar akselerasi di tengah
+tetap terasa, tapi pitch tidak persis mengikuti speedometer scene.
+Ambience sintetis noise, bukan rekaman pantai asli.
+
+QC PER FRAME (dilihat sendiri, 3 iterasi; celah yang ditemukan & diperbaiki:
+arah hadap mobil sempat terbalik, aerial menembus ujung model, kamera
+segmen sunset masuk daun kelapa, low-angle terlalu dekat memotong mobil)
+1. Aerial wide (t4): coastline+jalan+kelapa terbaca, mobil kecil merah di jalan. Langit sangat merah.
+2. Masuk jalan (t11): mobil+kurva+pantai seimbang. Pasir foreground besar.
+3. Side tracking (t17): mobil profil utuh, kelapa/bukit background. Pasir ~1/3 frame bawah, tiling pasir kuat, batang kelapa foreground kiri.
+4. Low angle (t21): mobil besar profil, pantulan sunset di bodi. Rel guardrail memotong frame horizontal.
+5. Rear tracking (t24): belakang mobil + jalan panjang + sunset. Aspal dominan separuh bawah.
+6. Fokus laut (t30): ombak/pantai/kelapa dominan, mobil sangat kecil nyaris hilang (sesuai segmen landscape, tapi mungkin terlalu hilang).
+7. Coastline (t34): zoom-out coastline terbaca, mobil kecil di kanan.
+8. Sunset side (t39): mobil + laut + kelapa siluet background sunset. Ada potongan objek hijau/oranye di pojok bawah (atap warung/parkir lewat dekat kamera).
+9. Rear sunset (t42): mobil menjauh ke sunset, kelapa dua sisi. Langit merah jenuh.
+10. Panorama akhir (t48): pull-back coastline+laut, mobil mengecil. Langit oranye kosong ~40% frame atas.
+
+KEKURANGAN / CELAH UNTUK DINILAI MAHYUDA
+- Langit sunset sangat merah jenuh (anime-ish), merah mobil terbaca agak pink terang kena cahaya.
+- Tiling pasir kuat di foreground frame dekat; laut dangkal biru muda datar.
+- Motion blur belum ada (pipeline frame-by-frame); gerak 60fps halus tapi tanpa blur sinematik.
+- Kecepatan cruising pelan (maks ~24 km/jam visual) karena jalan hanya 300 m untuk 50 detik;
+  kalau mau terasa lebih kencang, perlu loop jalan atau terima mobil keluar-masuk frame.
+- Lisensi kelapa belum jelas; Corvette Harri3D CC-BY kredit wajib.
+- Model jalan 1.267 node belum di-merge; estimasi render laptop 10-25 menit
+  concurrency 4 (angka pasti dari progres menit pertama preview).

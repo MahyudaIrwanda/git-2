@@ -1,0 +1,243 @@
+<!doctype html><meta charset=utf8><title>REDLINE UNIVERSE — Veyron Beach Cinematic</title><style>body{margin:0}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from './vendor/GLTFLoader.js';
+const W=1080,H=1920; // TikTok vertikal 9:16 saja
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(W,H); renderer.setPixelRatio(1);
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.28;
+document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+scene.fog=new THREE.Fog(0xf0a080,260,900);
+const camera=new THREE.PerspectiveCamera(55,W/H,0.1,3000);
+
+// langit sunset: ungu atas -> oranye horizon + matahari rendah di atas laut (+X)
+{
+  const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
+    uniforms:{top:{value:new THREE.Color(0x5a3a7e)},mid:{value:new THREE.Color(0xe0647c)},bot:{value:new THREE.Color(0xffc06a)}},
+    vertexShader:'varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader:'varying vec3 vP; uniform vec3 top; uniform vec3 mid; uniform vec3 bot; void main(){ float h=normalize(vP).y; vec3 c=h>0.22?mix(mid,top,smoothstep(0.22,0.8,h)):mix(bot,mid,smoothstep(-0.05,0.22,h)); gl_FragColor=vec4(c,1.0); }'});
+  scene.add(new THREE.Mesh(new THREE.SphereGeometry(1300,24,14),skyMat));
+  const cv=document.createElement('canvas'); cv.width=cv.height=256;
+  const ctx=cv.getContext('2d'); const g=ctx.createRadialGradient(128,128,4,128,128,126);
+  g.addColorStop(0,'rgba(255,240,200,1)'); g.addColorStop(0.18,'rgba(255,190,110,0.95)');
+  g.addColorStop(0.45,'rgba(255,130,70,0.35)'); g.addColorStop(1,'rgba(255,110,60,0)');
+  ctx.fillStyle=g; ctx.fillRect(0,0,256,256);
+  const sunSp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),transparent:true,fog:false,depthWrite:false}));
+  sunSp.scale.set(420,420,1); sunSp.position.set(980,120,-80); scene.add(sunSp);
+  // awan tipis kemerahan
+  let s=7; const r=()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};
+  for(let i=0;i<16;i++){
+    const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:sunSp.material.map,color:0xff9a7a,transparent:true,opacity:0.16+r()*0.14,fog:false,depthWrite:false}));
+    const sc=120+r()*180; sp.scale.set(sc*2.2,sc*0.32,1);
+    sp.position.set(500+r()*700,140+r()*260,-700+r()*1100); scene.add(sp);
+  }
+}
+{ // environment sunset untuk pantulan cat + aspal basah
+  const env=new THREE.Scene(); env.background=new THREE.Color(0x8a4a6e);
+  const sunBall=new THREE.Mesh(new THREE.SphereGeometry(7,12,8),new THREE.MeshBasicMaterial({color:0xffc98a}));
+  sunBall.position.set(28,7,-6); env.add(sunBall);
+  const sea=new THREE.Mesh(new THREE.SphereGeometry(11,12,8),new THREE.MeshBasicMaterial({color:0x5a4a7a}));
+  sea.position.set(24,-8,0); env.add(sea);
+  const pmrem=new THREE.PMREMGenerator(renderer);
+  scene.environment=pmrem.fromScene(env,0.05).texture; pmrem.dispose();
+}
+const sun=new THREE.DirectionalLight(0xffa860,3.0);
+sun.castShadow=true; sun.shadow.mapSize.set(2048,2048);
+sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.03;
+scene.add(sun); scene.add(sun.target);
+scene.add(new THREE.HemisphereLight(0xc08ab0,0x6a5040,0.9));
+
+// kurva jalan (terverifikasi di stills sebelumnya): x(z)=-9 sin(pi z/150), aspal y=0, lebar 9,2
+const centerX=z=>-9*Math.sin(Math.PI*z/150);
+const slopeX=z=>-9*(Math.PI/150)*Math.cos(Math.PI*z/150);
+function roadFrame(z){ const d=new THREE.Vector2(-slopeX(z),-1).normalize();
+  return {c:new THREE.Vector2(centerX(z),z),dir:d,right:new THREE.Vector2(-d.y,d.x)}; }
+function pointAt(z,lane,y){ const f=roadFrame(z); return [f.c.x+f.right.x*lane,y,f.c.y+f.right.y*lane]; }
+
+let mixer=null, roadModel=null, carRed=null; const wheels=[], palms=[];
+function installCorvette(gltfScene,bodyColor){
+  const model=gltfScene.clone(true);
+  model.traverse(o=>{ if(!o.isMesh) return; o.castShadow=true; o.receiveShadow=true;
+    const mats=Array.isArray(o.material)?o.material:[o.material];
+    const cloned=mats.map(m=>{ const c=m.clone();
+      if(c.name==='material') return new THREE.MeshPhysicalMaterial({color:bodyColor,roughness:0.24,metalness:0.38,clearcoat:1,clearcoatRoughness:0.06,envMapIntensity:1.0,emissive:new THREE.Color(bodyColor).multiplyScalar(0.05)});
+      if(['TintedGlass','Glass','Glass.001','RoughGlass'].includes(c.name)){
+        const gm=new THREE.MeshPhysicalMaterial({color:0x2a2a3e,transparent:true,opacity:0.32,depthWrite:false,roughness:0.12,clearcoat:0.4,envMapIntensity:0.7}); gm.name=c.name; return gm; }
+      if(c.name==='material_14') c.color.set(0x2b2e36);
+      if(c.name==='Light'&&c.emissive){c.emissive.set(0xffe9c0);c.emissiveIntensity=2.2;} // lampu menyala senja
+      if(c.name==='Glass_Red'&&c.emissive){c.emissive.set(0xff1620);c.emissiveIntensity=1.6;}
+      if('envMapIntensity' in c) c.envMapIntensity=0.9;
+      return c; });
+    o.material=Array.isArray(o.material)?cloned:cloned[0];
+    if(cloned.some(m=>m.transparent&&m.depthWrite===false)) o.renderOrder=6; });
+  model.position.set(0,-0.003,-2.853);
+  const wrap=new THREE.Group(); wrap.add(model);
+  wrap.scale.setScalar(0.519); wrap.rotation.y=Math.PI;
+  const car=new THREE.Group(); car.add(wrap); scene.add(car);
+  car.updateMatrixWorld(true);
+  const box=new THREE.Box3().setFromObject(car);
+  wrap.position.y-=(box.min.y-0.01);
+  return car;
+}
+function groundY(x,z){
+  const rc=new THREE.Raycaster(new THREE.Vector3(x,60,z),new THREE.Vector3(0,-1,0));
+  const hits=rc.intersectObject(roadModel,true).filter(h=>h.object.visible);
+  return hits.length?hits[0].point.y:0;
+}
+const std=(c,r=0.85,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m,envMapIntensity:0.35});
+function box(w,h,d,mat,x,y,z,ry=0){ const ms=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+  ms.position.set(x,y,z); ms.rotation.y=ry; ms.castShadow=true; ms.receiveShadow=true; scene.add(ms); return ms; }
+
+window.init=async()=>{
+  const loader=new GLTFLoader();
+  const pantai=await loader.loadAsync('./assets/pantai.glb');
+  roadModel=pantai.scene;
+  const seen=new Set();
+  roadModel.traverse(o=>{
+    if(o.name==='Rel') o.visible=false; // guardrail lurus memotong lane -> pengganti kurva di bawah
+    if(!o.isMesh) return; o.castShadow=true; o.receiveShadow=true;
+    for(const m of (Array.isArray(o.material)?o.material:[o.material])){
+      if(seen.has(m.uuid)) continue; seen.add(m.uuid);
+      if('envMapIntensity' in m) m.envMapIntensity=0.3;
+      if(m.name==='Laut'){ m.color.setRGB(0.62,0.82,1.18); m.roughness=0.28; m.envMapIntensity=0.9; }
+      if(m.name==='Laut_Dangkal'){ m.color.setRGB(0.85,0.95,1.15); m.roughness=0.32; m.envMapIntensity=0.8; }
+      if(m.name==='Aspal'){ m.roughness=0.42; m.envMapIntensity=0.75; } // clearcoat basah memantulkan sunset
+      if(m.name==='Lampu'&&m.emissive){ m.emissive.set(0xffb45e); m.emissiveIntensity=2.4; } // lampu jalan mulai menyala
+    }});
+  scene.add(roadModel);
+  { const pts=[]; for(let z=-150;z<=150;z+=5) pts.push(new THREE.Vector3(...pointAt(z,5.35,0.68)));
+    const rail=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),300,0.07,6),
+      new THREE.MeshStandardMaterial({color:0xb08a7a,metalness:0.68,roughness:0.38,envMapIntensity:0.6}));
+    rail.castShadow=true; scene.add(rail); }
+  mixer=new THREE.AnimationMixer(roadModel);
+  for(const clip of pantai.animations) mixer.clipAction(clip).play();
+
+  // ---- AREA PARKIR + WARUNG prosedural di sisi bukit (offset negatif), z sekitar 0 ----
+  const padC=pointAt(0,-9.5,0);
+  const pad=box(11,0.12,26,std(0x3a3a42,0.5),padC[0],0.02,padC[2]);
+  pad.material.envMapIntensity=0.6;
+  for(let i=-2;i<=2;i++){ const p=pointAt(i*5.2,-9.5,0.1);
+    box(0.14,0.02,4.6,std(0xf2e8d8,0.7),p[0],0.1,p[2]); } // garis parkir
+  // warung kecil: dinding kayu, atap seng miring, teras, papan nama, lampu gantung
+  const wC=pointAt(-2,-17.5,0); const wx=wC[0],wz=wC[2];
+  const kayu=std(0x8a5f3d,0.9), kayuTua=std(0x6e4a2f,0.95);
+  box(7,2.7,4.4,kayu,wx,1.35,wz);
+  const atap=box(8.2,0.14,5.8,std(0x9a4a38,0.6,0.25),wx,3.15,wz); atap.rotation.z=0.10;
+  box(7,0.9,0.15,kayuTua,wx+2.6,0.95,wz); // meja etalase menghadap parkir/laut
+  box(0.16,2.5,0.16,kayuTua,wx+3.6,1.25,wz-2.4); box(0.16,2.5,0.16,kayuTua,wx+3.6,1.25,wz+2.4);
+  const teras=box(2.6,0.1,5.6,std(0x7a6a58,0.95),wx+3.4,0.06,wz);
+  // papan nama WARUNG VEYRON (canvas)
+  const cv=document.createElement('canvas'); cv.width=1024; cv.height=192;
+  const cx=cv.getContext('2d'); cx.fillStyle='#2a1c14'; cx.fillRect(0,0,1024,192);
+  cx.font='bold 104px sans-serif'; cx.textAlign='center'; cx.textBaseline='middle';
+  cx.shadowColor='#ff5a3c'; cx.shadowBlur=26; cx.fillStyle='#ffd9a0';
+  cx.fillText('WARUNG VEYRON',512,100);
+  const sign=new THREE.Mesh(new THREE.PlaneGeometry(5.6,1.05),
+    new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(cv)}));
+  sign.position.set(wx+3.55,2.95,wz); sign.rotation.y=Math.PI/2; scene.add(sign);
+  // meja + bangku + lampu gantung hangat
+  for(const dz of [-1.8,0.4,2.2]){ box(1.2,0.08,0.8,kayu,wx+4.6,0.72,wz+dz);
+    box(0.1,0.7,0.1,kayuTua,wx+4.6,0.36,wz+dz);
+    box(1.1,0.07,0.32,kayuTua,wx+5.35,0.45,wz+dz); }
+  const warm=new THREE.PointLight(0xffb45e,60,26,1.8); warm.position.set(wx+3.6,2.4,wz); scene.add(warm);
+  const bulbMat=new THREE.MeshBasicMaterial({color:0xffd9a0});
+  for(let i=0;i<7;i++){ const b=new THREE.Mesh(new THREE.SphereGeometry(0.07,8,6),bulbMat);
+    b.position.set(wx+3.6,2.45-Math.sin(i/6*Math.PI)*0.22,wz-2.7+i*0.9); scene.add(b); }
+
+  // ---- SATU Corvette merah Raka, cruising di jalan (model asli dipertahankan) ----
+  const corvette=await loader.loadAsync('./assets/corvette.glb');
+  carRed=installCorvette(corvette.scene,0x9e0b1a);
+  carRed.traverse(o=>{ if(/^DEF-Wheel\./.test(o.name)) wheels.push({node:o,base:o.quaternion.clone()}); });
+  // ---- pohon kelapa bahan: deret mengikuti kurva, variasi rotasi/skala ----
+  const palm=await loader.loadAsync('./assets/palm.glb');
+  const pBox=new THREE.Box3().setFromObject(palm.scene);
+  const pSize=pBox.getSize(new THREE.Vector3());
+  let s=23; const rnd=()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};
+  let planted=0;
+  const spots=[];
+  for(let z=-138;z<=138;z+=11+rnd()*7){ if(Math.abs(z)<17) continue; spots.push([z,-8.2-rnd()*3]); } // sisi bukit
+  for(let z=-130;z<=130;z+=17+rnd()*9){ if(Math.abs(z)<14) continue; spots.push([z,9.5+rnd()*4]); } // sisi pantai
+  spots.push([-14,-8.6],[13,-8.8],[-11,10.5],[15,11]); // bingkai area parkir
+  for(const [z,lane] of spots){
+    const p=pointAt(z,lane,0); const gy=groundY(p[0],p[2]);
+    if(gy>6||gy<-3) continue;
+    const t=palm.scene.clone(true);
+    const targetH=6.4+rnd()*2.6;
+    t.scale.setScalar(targetH/Math.max(pSize.y,0.001));
+    t.traverse(o=>{ if(o.isMesh){ o.castShadow=true; o.receiveShadow=true;
+      const ms=Array.isArray(o.material)?o.material:[o.material];
+      for(const m of ms){ if('envMapIntensity' in m) m.envMapIntensity=0.3; if(m.transparent) m.alphaTest=0.45; } }});
+    t.position.set(p[0],gy-0.15-pBox.min.y*t.scale.y,p[2]);
+    t.rotation.y=rnd()*Math.PI*2; t.rotation.z=(rnd()-0.5)*0.09;
+    scene.add(t); palms.push({g:t,rz:t.rotation.z,ph:planted*1.37}); planted++;
+  }
+  const box2=new THREE.Box3().setFromObject(roadModel);
+  return {roadSize:box2.getSize(new THREE.Vector3()).toArray().map(v=>+v.toFixed(1)),
+    anims:pantai.animations.map(a=>a.name), palmSize:pSize.toArray().map(v=>+v.toFixed(2)), planted};
+};
+// VEYRON BEACH CINEMATIC 50 detik — satu spline kamera kontinu, tanpa cut.
+// Kecepatan mobil (m/detik) per waktu; jarak diintegralkan deterministik.
+const SPEED=[[0,1.9],[8,3.0],[15,4.5],[25,6.8],[35,5.3],[43,4.5],[50,3.4]];
+function speedAt(t){ for(let i=0;i<SPEED.length-1;i++){const[a,va]=SPEED[i],[b,vb]=SPEED[i+1];
+  if(t<=b){const u=(t-a)/(b-a);return va+(vb-va)*(u*u*(3-2*u));}} return SPEED.at(-1)[1]; }
+const DIST=[0]; for(let i=1;i<=5000;i++) DIST.push(DIST[i-1]+speedAt(i/100-0.005)/100);
+const distAt=t=>DIST[Math.min(5000,Math.max(0,Math.round(t*100)))];
+const Z0=-DIST[5000]/2+15; // mobil mulai -115an, berakhir +115an, jalan 300 m
+// Kunci kamera: [t, offsetZ dari mobil, lane, tinggi, lookOffsetZ, lookLane, lookY, fov]
+// lane + = sisi laut, lane - = sisi bukit/warung. Sunset di +X (laut).
+const CAMKEYS=[
+ [0,  -55, 34, 28,  20,  8, 0, 50],   // 00-08 aerial sangat wide, mobil kecil
+ [8,  -40, 27, 17,   4,  4, 0, 52],   // masuk jalan pantai
+ [15,  -5, 11, 3.0,  0,  2, 1, 54],   // 08-15 wide side-tracking
+ [20,   0, 11, 2.2, 0,  2, 1, 56],   // 15-25 low-angle akselerasi
+ [25, -12,  3.5,2.8, 9,  2, 1, 54],   // rear tracking
+ [30, -32, 31, 15,  26, 30, 0, 52],   // 25-35 fokus laut/ombak/kelapa, mobil jauh
+ [35, -48, 44, 24,  12, 12, 0, 50],   // zoom-out coastline
+ [39,  -7, -7.5,3.2, 2,  6, 1.4,55],  // 35-43 side tracking, sunset+laut background
+ [43, -13,  4, 2.8,  9,  2, 1, 54],   // rear tracking
+ [47, -42, 31, 21,   6,  8, 0, 51],   // 43-50 pull-back aerial
+ [50, -62, 42, 30,  18, 10, 0, 49],   // panorama akhir, mobil mengecil
+];
+function camAt(t){
+  let i=0; while(i<CAMKEYS.length-2 && t>CAMKEYS[i+1][0]) i++;
+  const A=CAMKEYS[i],B=CAMKEYS[i+1];
+  let u=Math.min(1,Math.max(0,(t-A[0])/(B[0]-A[0]))); u=u*u*(3-2*u);
+  return A.map((v,k)=>k===0?t:v+(B[k]-v)*u);
+}
+window.renderFrame=(t)=>{
+  t=Math.min(50,Math.max(0,t));
+  if(mixer) mixer.setTime(t); // ombak loop 4 detik
+  const dist=distAt(t), carZ=Z0+dist, lane=2.25;
+  const cp=pointAt(carZ,lane,0);
+  // suspensi: bob halus ikut jarak + pitch saat akselerasi
+  const bob=Math.sin(dist*2.1)*0.012+Math.sin(dist*5.7)*0.005;
+  carRed.position.set(cp[0],0.02+bob,cp[2]);
+  carRed.rotation.y=Math.atan2(slopeX(carZ),1)+Math.PI; // depan model -Z
+  carRed.rotation.x=-(speedAt(Math.min(50,t+0.4))-speedAt(t))*0.012;
+  carRed.rotation.z=Math.sin(dist*1.7)*0.004;
+  // roda: sudut = jarak / radius (0,35 m), deterministik
+  const ang=dist/0.35, q=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),ang);
+  for(const w of wheels) w.node.quaternion.copy(q).multiply(w.base);
+  // kelapa tertiup angin laut
+  for(const p of palms){ p.g.rotation.z=p.rz+Math.sin(t*0.85+p.ph)*0.014;
+    p.g.rotation.x=Math.sin(t*0.63+p.ph*1.7)*0.010; }
+  const k=camAt(t);
+  // framing portrait: kamera mundur + FOV lebar agar mobil/coastline tidak terpotong
+  const camPos=pointAt(carZ+k[1]*1.35,k[2]*1.18,k[3]*1.12);
+  const look=pointAt(carZ+k[4],k[5],k[6]);
+  camera.fov=k[7]+13; camera.updateProjectionMatrix();
+  camera.position.set(...camPos); camera.lookAt(...look);
+  sun.position.set(look[0]+150,26,look[2]-45); sun.target.position.set(...look);
+  const ext=85;
+  Object.assign(sun.shadow.camera,{left:-ext,right:ext,top:ext,bottom:-ext,near:40,far:460});
+  sun.shadow.camera.updateProjectionMatrix();
+  renderer.render(scene,camera);
+  return {t,carZ:+carZ.toFixed(1),speed:+speedAt(t).toFixed(2)};
+};
+window.init().then(()=>{window.__ready=true;}).catch(e=>{window.__ready='error: '+e.message;});
+
+</script>
