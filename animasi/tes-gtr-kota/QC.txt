@@ -21,3 +21,20 @@ Preview video lokal: TIDAK feasible di mesin Muse (tanpa GPU): stills 14-64 dtk/
   GPU laptop Mahyuda (angle/d3d11) yang mengerjakan; belum di-push ke git.
 Kekurangan lain: headlight glow disc terbaca sebagai bola putih kecil di frame 01;
   NPC T-pose di trotoar (bawaan kota); fasad aset Amerika/Eropa (bawaan kota).
+
+UPDATE NPC (2027-01-01, permintaan Mahyuda biar rame) — kota asli tetap TIDAK diubah:
+Mobil NPC: Corvette Stingray Harri3D CC-BY-4.0 versi ringan (626.118 -> 33.803 segitiga,
+  1,04 MB, assets/npc-car.glb), warna bodi variasi 10 warna. ~26 mobil parkir tepi jalan
+  di luar zona drift + 10 lalu lintas lawan arah pelan 7,5-11,5 m/dtk di lajur seberang,
+  lampu depan/belakang menyala + genangan cahaya aspal (tanpa point light tambahan).
+Orang NPC: pack 20 karakter CC-BY-4.0, 10 karakter dipilih versi ringan (37.164 segitiga
+  total template, 1,08 MB, assets/npc-people.glb), ~150 pejalan trotoar (sebagian jalan
+  pelan + bob) + penonton di start/hairpin/S-bend/industri/lurus utama. Tidak ada yang
+  di permukaan balap. Pose bawaan pack T-pose/kaku — jujur, terbaca patung dari dekat.
+Performa: geometri NPC dipakai bersama (clone), culling jarak mobil >300 m / orang >240 m
+  dari kamera. Tambahan beban jauh di bawah scene kota ~3 jt segitiga. Stills NPC
+  19-43 dtk/frame swiftshader (sebanding sebelum NPC), load scene ~3,6 dtk.
+Stills: stills-npc/ 6 frame + contact-sheet-npc.jpg. Mobil NPC terbaca jelas di frame
+  02 (silver lawan arah), 03 (biru+hijau), 05 (oranye parkir), 06 (putih kiri);
+  orang terbaca di trotoar frame 01/05/06. Frame 04 drift kamera sebagian tertutup
+  pohon/sign (kondisi kamera existing), GTR tetap terbaca.

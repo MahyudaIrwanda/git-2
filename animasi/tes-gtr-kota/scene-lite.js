@@ -1,4 +1,5 @@
-// TES GTR R34 di Kota Veyron — versi lite untuk render laptop (GLB kota + GLB GTR).
+// TES GTR R34 di Kota Veyron — versi lite untuk render laptop (GLB kota + GLB GTR + NPC).
+// NPC: mobil Corvette Harri3D CC-BY (versi ringan 33,8rb segitiga) + orang NPC pack CC-BY (10 karakter ringan). Kota asli tidak diubah.
 // GTR CC-BY-NC-SA: TES NON-KOMERSIAL SAJA, jangan masuk episode monetisasi.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/GLTFLoader.js';
@@ -64,7 +65,103 @@ window.ready=(async()=>{
   const tex=new THREE.CanvasTexture(c);
   for(let i=0;i<26;i++){ const s=new THREE.Sprite(new THREE.SpriteMaterial(
     {map:tex,transparent:true,opacity:0,depthWrite:false})); scene.add(s); gtr.smoke.push(s); }
-  return {loopLen:Math.round(LOOP_LEN),wheels:gtr.wheels.map(w=>w.o.name),scale};
+
+  // ===== NPC: mobil + orang biar rame (kota asli tidak diubah) =====
+  let seed=1234567; const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648;};
+  const npcCars=[], npcPeople=[];
+  const carTpl=(await loader.loadAsync('assets/npc-car.glb')).scene;
+  const pplTpl=(await loader.loadAsync('assets/npc-people.glb')).scene;
+  const paintColors=[0xc0c4cc,0x22335e,0x7a1622,0x14532d,0xd97706,0x111827,0xe5e7eb,0x5b21b6,0x0e7490,0x9f1239];
+  function makeNpcCar(color,moving){
+    const g=new THREE.Group(); const body=carTpl.clone(true);
+    body.traverse(o=>{ if(o.isMesh && o.material && o.material.name==='material'){
+      o.material=o.material.clone(); o.material.color=new THREE.Color(color);
+      o.material.metalness=0.55; o.material.roughness=0.38; }});
+    g.add(body);
+    const hl=new THREE.MeshBasicMaterial({color:0xfff3c4});
+    const tl=new THREE.MeshBasicMaterial({color:0xff2233});
+    for(const zz of [-0.62,0.62]){
+      const h=new THREE.Mesh(new THREE.BoxGeometry(0.06,0.13,0.42),hl);
+      h.position.set(2.38,0.55,zz); g.add(h);
+      const t=new THREE.Mesh(new THREE.BoxGeometry(0.06,0.11,0.46),tl);
+      t.position.set(-2.38,0.62,zz); g.add(t);
+    }
+    if(moving){ // genangan cahaya lampu di aspal (tanpa point light, hemat performa)
+      const pool=new THREE.Mesh(new THREE.PlaneGeometry(9,3.4),
+        new THREE.MeshBasicMaterial({color:0xffedb8,transparent:true,opacity:0.16,
+          blending:THREE.AdditiveBlending,depthWrite:false}));
+      pool.rotation.x=-Math.PI/2; pool.position.set(6.2,0.04,0); g.add(pool);
+    }
+    scene.add(g); return g;
+  }
+  const inDriftZone=d=>{ const dd=((d%LOOP_LEN)+LOOP_LEN)%LOOP_LEN;
+    return [[D.hairpin-70,D.hairpin+90],[D.sbend-70,D.sbend+90],
+            [D.industri-90,D.industri+70],[D.start-45,D.start+45]]
+      .some(([a,b])=>dd>=((a%LOOP_LEN)+LOOP_LEN)%LOOP_LEN && dd<=((b%LOOP_LEN)+LOOP_LEN)%LOOP_LEN
+        || (a<0 && dd>=a+LOOP_LEN)); };
+  // mobil parkir tepi jalan (di luar zona drift, tidak menghalangi rute)
+  let parked=0;
+  for(let d=30; d<LOOP_LEN-20 && parked<26; d+=34+rnd()*30){
+    if(inDriftZone(d)) continue;
+    const side=parked%2?1:-1, {p,t,n}=frameAt(d/LOOP_LEN);
+    const g=makeNpcCar(paintColors[parked%paintColors.length],false);
+    g.position.copy(p).addScaledVector(n,side*4.65); g.position.y=0.02;
+    const dir=side>0?t:t.clone().multiplyScalar(-1);
+    g.rotation.y=Math.atan2(-dir.z,dir.x);
+    npcCars.push({g,moving:false}); parked++;
+  }
+  // lalu lintas lawan arah pelan (lajur seberang, GTR di lajur +2,6)
+  const traffic=[];
+  for(let i=0;i<10;i++){
+    const g=makeNpcCar(paintColors[(i*3+1)%paintColors.length],true);
+    traffic.push({g,base:(i/10)*LOOP_LEN+rnd()*80,speed:7.5+rnd()*4});
+    npcCars.push({g,moving:true});
+  }
+  // orang NPC: pejalan trotoar + penonton titik ramai
+  const pplMeshes=[]; pplTpl.traverse(o=>{if(o.isMesh)pplMeshes.push(o);});
+  function makePerson(dist,side,off,faceRoad,walk){
+    const tpl=pplMeshes[Math.floor(rnd()*pplMeshes.length)];
+    const m=tpl.clone(); m.scale.setScalar(0.92+rnd()*0.14);
+    scene.add(m);
+    npcPeople.push({m,dist,side,off,faceRoad,walk,phase:rnd()*6.28});
+  }
+  for(let d=15; d<LOOP_LEN; d+=10+rnd()*15){
+    const side=rnd()>0.5?1:-1;
+    makePerson(d,side,7.6+rnd()*1.3,rnd()>0.45,rnd()>0.55?(rnd()>0.5?1:-1)*(0.7+rnd()*0.7):0);
+  }
+  for(const c of [D.start,D.hairpin,D.sbend,D.industri,D.lurus]){
+    for(let i=0;i<12;i++){
+      const side=i%2?1:-1;
+      makePerson(c+(rnd()-0.5)*46,side,7.8+rnd()*2.4,true,0);
+    }
+  }
+  window.__npc={cars:npcCars,people:npcPeople,traffic};
+  window.__npcUpdate=(time,camPos)=>{
+    for(const c of traffic){
+      const d=((c.base-c.speed*time)%LOOP_LEN+LOOP_LEN)%LOOP_LEN;
+      const {p,t,n}=frameAt(d/LOOP_LEN);
+      c.g.position.copy(p).addScaledVector(n,-2.7); c.g.position.y=0.02;
+      const dir=t.clone().multiplyScalar(-1);
+      c.g.rotation.y=Math.atan2(-dir.z,dir.x);
+    }
+    for(const pr of npcPeople){
+      const d=pr.dist+pr.walk*time;
+      const {p,t,n}=frameAt(((d/LOOP_LEN)%1+1)%1);
+      pr.m.position.copy(p).addScaledVector(n,pr.side*pr.off);
+      pr.m.position.y=pr.walk?Math.abs(Math.sin(time*5.2+pr.phase))*0.045:0;
+      const dir=pr.faceRoad?n.clone().multiplyScalar(-pr.side)
+        :t.clone().multiplyScalar(pr.walk<0?-1:1);
+      pr.m.rotation.y=Math.atan2(dir.x,dir.z);
+    }
+    if(camPos){ // culling jarak: hemat render laptop
+      for(const c of npcCars) c.g.visible=c.g.position.distanceTo(camPos)<300;
+      for(const pr of npcPeople) pr.m.visible=pr.m.position.distanceTo(camPos)<240;
+    }
+  };
+  window.__npcUpdate(0,null);
+
+  return {loopLen:Math.round(LOOP_LEN),wheels:gtr.wheels.map(w=>w.o.name),scale,
+    npcCars:npcCars.length,npcParked:parked,npcTraffic:traffic.length,npcPeople:npcPeople.length};
 })();
 window.ready.then(()=>{window.__ready=true;}).catch(e=>{window.__ready='error '+e.message;});
 const _qx=new THREE.Quaternion(),_x=new THREE.Vector3(1,0,0);
@@ -103,6 +200,7 @@ window.gtrFrame=(time,w=1280,h=720)=>{
               .addScaledVector(n,(seg[0]%2?1:-1)*11); cp.y=3.4;
   renderer.setSize(w,h); camera.aspect=w/h; camera.fov=50;
   camera.position.copy(cp); camera.lookAt(car.x,0.8,car.z); camera.updateProjectionMatrix();
+  if(window.__npcUpdate) window.__npcUpdate(time,cp);
   renderer.render(scene,camera);
   return {time,dist:Math.round(dist),drift:+drift.toFixed(1)};
 };

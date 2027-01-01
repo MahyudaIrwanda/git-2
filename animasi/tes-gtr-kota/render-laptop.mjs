@@ -35,6 +35,8 @@ function assembleAsset(name) {
 }
 assembleAsset('kota-veyron-optimized.glb');
 assembleAsset('gtr-r34.glb');
+assembleAsset('npc-car.glb');
+assembleAsset('npc-people.glb');
 assembleAsset('gtr-tes-50detik.mp3');
 
 const framesDir = path.join(dir, 'frames');
