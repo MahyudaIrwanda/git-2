@@ -1,40 +1,53 @@
-TES GTR R34 DI KOTA VEYRON — QC JUJUR
+TES GTR R34 DI KOTA VEYRON — VEHICLE TEST QC JUJUR (2027-01-01)
 Lisensi: GTR R34 C-West CC-BY-NC-SA-4.0 (Ddiaz Design) — TES NON-KOMERSIAL SAJA,
   jangan masuk episode monetisasi. Suara GTR: lisensi/sumber belum jelas di file.
-Scene kota asli TIDAK diubah (kota di-keep): tes di folder terpisah tes-gtr-kota/,
-  memakai salinan scene kota (scene-gtr.js) untuk stills dan GLB kota optimized
-  (scene-lite.js) untuk paket render laptop. Rute loop 1.815 m dipertahankan.
-Skala: model mentah sangat kecil (panjang 0,047 unit), dinormalisasi x98,82 -> 4,60 m
-  (R34 asli). Di frame, mobil proporsional terhadap jalan 12 m, trotoar, dan NPC.
-Roda: 4 node bernama 3DWheel_Front/Rear_L/R ditemukan; sudut putar = jarak/0,33 m.
-  Di stills putaran roda tidak bisa dibuktikan visual (satu frame), rumusnya deterministik.
-Drift: pose hairpin sudut bodi -34 derajat vs arah jalan + asap ban sprite;
-  di still 04 terbaca dari samping tapi asapnya tipis, drift belum se-dramatis referensi film.
-Kamera: medium-close 11,9-14,9 m dari mobil, mobil besar di frame, kota/neon terbaca.
-Lighting: malam kota dipertahankan di stills; versi lite laptop sedikit lebih terang/pink
-  di dekat garage (point light pendekatan), sudah diturunkan intensitasnya.
-Audio: 5 potongan dipetakan 0-8/8-18/18-25/25-40/40-50 dtk, ternormalisasi ~-16 LUFS,
-  gabungan 50,0 dtk -15,8 LUFS TP -1,6. Sambungan antar potongan hard-cut sesuai file asli.
-Preview video lokal: TIDAK feasible di mesin Muse (tanpa GPU): stills 14-64 dtk/frame,
-  frame lite terverifikasi 42 dtk/frame (swiftshader). 50 dtk x 30fps akan berjam-jam.
-  Paket render laptop zero-install disiapkan (render-laptop.mjs + CARA-RENDER.md),
-  GPU laptop Mahyuda (angle/d3d11) yang mengerjakan; belum di-push ke git.
-Kekurangan lain: headlight glow disc terbaca sebagai bola putih kecil di frame 01;
-  NPC T-pose di trotoar (bawaan kota); fasad aset Amerika/Eropa (bawaan kota).
+  Skid ban sintetis (tidak ada rekaman ban terisolasi), dilabeli jelas.
+Kota asli TIDAK diubah (di-keep): tes di folder terpisah, GLB kota optimized +
+  rute loop existing. Rute tes: start garage -> hairpin -> S-bend -> industri,
+  1.197 m dari loop 1.816 m, berkendara 2,5-48,5 dtk, startup/rev + ending idle.
 
-UPDATE NPC (2027-01-01, permintaan Mahyuda biar rame) — kota asli tetap TIDAK diubah:
-Mobil NPC: Corvette Stingray Harri3D CC-BY-4.0 versi ringan (626.118 -> 33.803 segitiga,
-  1,04 MB, assets/npc-car.glb), warna bodi variasi 10 warna. ~26 mobil parkir tepi jalan
-  di luar zona drift + 10 lalu lintas lawan arah pelan 7,5-11,5 m/dtk di lajur seberang,
-  lampu depan/belakang menyala + genangan cahaya aspal (tanpa point light tambahan).
-Orang NPC: pack 20 karakter CC-BY-4.0, 10 karakter dipilih versi ringan (37.164 segitiga
-  total template, 1,08 MB, assets/npc-people.glb), ~150 pejalan trotoar (sebagian jalan
-  pelan + bob) + penonton di start/hairpin/S-bend/industri/lurus utama. Tidak ada yang
-  di permukaan balap. Pose bawaan pack T-pose/kaku — jujur, terbaca patung dari dekat.
-Performa: geometri NPC dipakai bersama (clone), culling jarak mobil >300 m / orang >240 m
-  dari kamera. Tambahan beban jauh di bawah scene kota ~3 jt segitiga. Stills NPC
-  19-43 dtk/frame swiftshader (sebanding sebelum NPC), load scene ~3,6 dtk.
-Stills: stills-npc/ 6 frame + contact-sheet-npc.jpg. Mobil NPC terbaca jelas di frame
-  02 (silver lawan arah), 03 (biru+hijau), 05 (oranye parkir), 06 (putih kiri);
-  orang terbaca di trotoar frame 01/05/06. Frame 04 drift kamera sebagian tertutup
-  pohon/sign (kondisi kamera existing), GTR tetap terbaca.
+HANDLING (kinematik terukur, BUKAN simulasi fisika — jangan klaim realistis):
+  Speed profile dari kelengkungan rute: v<=sqrt(mu*g*R) mu=1,15 + cap zona drift,
+  limit akselerasi/pengereman, diskala waktu ke jendela 46 dtk.
+  Terukur (audit.json): puncak 151 km/jam di lurus, hairpin/S-bend/industri
+  71-83 km/jam, akselerasi maks 8,7 m/s2, pengereman maks -10,5 m/s2.
+  QC pass 1 menemukan kecepatan bergerigi (kelengkungan berisik) -> target
+  kecepatan dihaluskan; pass 2 kecepatan tikungan terlalu tinggi -> cap zona;
+  pass 3 skala waktu menaikkan puncak -> jendela berkendara diperpanjang.
+  Steering roda depan dari radius belok + counter-steer saat drift (maks ~10 derajat
+  sampel), body pitch/roll dari akselerasi longitudinal/lateral, roda spin
+  sudut=jarak/0,33. Grip/stability tidak disimulasikan: slip adalah bell
+  kinematik per zona (maks 28,6 derajat), bukan hasil model ban.
+
+DRIFT SINKRON: slip angle, rotasi bodi, counter-steer, asap sprite, skid marks
+  di aspal, dan suara skid semua digerakkan slip yang sama. Asap/skid HANYA
+  bila |slip|>6 derajat (smoke=0 di lurus, terverifikasi sampel audit).
+  RPM/throttle/gear proxy dari kecepatan+akselerasi+slip (gear 1-5).
+
+KAMERA 6 mode (stills-cam/ 10 frame + contact-sheet-cam.jpg):
+  close detail orbit, chase third-person, front-facing tracking, drift-focused
+  (sisi luar drift), side cinematic, rear tracking; blend smoothstep 0,9 dtk
+  antar mode, anchor koridor jalan (lateral maks 8,2 m) anti-clip fasad,
+  shake halus sebanding kecepatan maks 0,035 m. QC pass 1: mobil terlalu kecil
+  di chase/front/rear/drift + close awal terpotong -> kamera didekatkan,
+  blend dipersingkat, skid/asap dilembutkan, render ulang.
+  Sisa kekurangan: NPC T-pose kaku terbaca di close; asap drift tipis dari
+  jauh; fasad aset Amerika/Eropa (bawaan kota); headlight pool terang.
+
+AUDIO MODULAR: 5 rekaman diinspeksi (envelope/spektral), dipisah 9 klip mesin
+  editable + 1 skid sintetis di audio/modular/, original tidak diubah.
+  Assign per perilaku (startup/rev/launch/brake/drift/gear/decel/ending),
+  crossfade equal-power 0,35 dtk tanpa hard-cut, pitch trim 0,94-1,06 sebagai
+  aproksimasi RPM (bukan audio engine real-time). Gabungan 50,0 dtk
+  -16,0 LUFS, true peak -4,0 dBTP. Detail: TIMELINE-AUDIO.md.
+
+NPC/PROPS: 26 mobil parkir (offset 4,95 m; tepi GTR maks 3,57 m, tepi mobil
+  parkir 4,0 m — clearance positif, diperbaiki dari 4,65), 10 lalu lintas
+  lawan arah lajur -2,7 m, 163 pejalan/penonton offset >=7,81 m (trotoar,
+  tidak di jalur aktif). Props kota existing tidak diubah; kamera koridor
+  menghindari clipping, tapi tabrakan props per-objek tidak diuji raycast
+  (scene 3 jt segitiga) — jujur, belum terverifikasi penuh.
+
+RENDER: stills swiftshader 18-50 dtk/frame di mesin Muse (tanpa GPU);
+  preview video lokal tidak feasible. Paket laptop zero-install 1280x720
+  30fps 1500 frame, concurrency 2, vertikal TikTok nanti saja.
